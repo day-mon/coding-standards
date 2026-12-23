@@ -4,13 +4,13 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 
 ## Use it in a TypeScript project
 
-1. Install from GitHub with Node 22.18+ on the 22.x line, or Node 24.11 or later. This package isn't published to npm.
+1. Install from [npm](https://www.npmjs.com/package/@day-mon/oxlint-config) with Node 22.18+ on the 22.x line, or Node 24.11 or later.
 
    ```sh
-   npm install -DE --allow-git=root oxlint@1.99.0 tsrs@7.1.0 'github:day-mon/coding-standards#semver:*'
+   npm install -DE oxlint@1.99.0 tsrs@7.1.0 @day-mon/oxlint-config
    ```
 
-   npm 12 blocks Git dependencies by default. `--allow-git=root` permits direct Git dependencies for this command. Omit the flag on older npm versions.
+   `-DE` saves exact versions as development dependencies. Commit `package.json` and `package-lock.json` so CI installs the same versions with `npm ci`.
 
 2. Create `oxlint.config.mts` at the project root. If the project has an Oxlint config, merge its rules into this file first. Keep only one config in the directory.
 
@@ -31,7 +31,7 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 
    To lint the entire project, use `--ignore-pattern '**/node_modules/**' .` instead of `src`. This excludes installed dependencies even without a `.gitignore`.
 
-`#semver:*` selects the latest stable tag on a fresh install, including new major versions. Commit the lockfile to pin the resolved commit. On npm 12, use `npm ci --allow-git=root` in CI. To stay on one major version, use a range like `#semver:^1` instead.
+If you already install from GitHub, replace the Git specifier in `devDependencies` with the matching npm version (starting at `1.0.0`) and run `npm install` to refresh the lockfile. You can remove `--allow-git=root` if no other dependency needs it.
 
 ## Pick presets
 
@@ -70,7 +70,7 @@ The groups follow Oxlint's built-in categories and Landmines' published lists. W
 
 The `cloudflare` export replaces `antiSlop`. It stays opt-in. Projects that use only `base` and `typescript` don't enable Cloudflare's rules.
 
-1. If you installed `oxlint-tsgolint` for v0.2.0, run `npm uninstall --allow-git=root oxlint-tsgolint`. Run the [install command above](#use-it-in-a-typescript-project) to upgrade Oxlint and install `tsrs`.
+1. If you installed `oxlint-tsgolint` for v0.2.0, remove it from `devDependencies` and replace the Git specifier for `@day-mon/oxlint-config` with `1.0.0`. Run the [install command above](#use-it-in-a-typescript-project) to upgrade Oxlint and install `tsrs`.
 2. Replace `antiSlop` in your imports and `extends`. Put `cloudflare` first so later presets can override it. Set `env` and `ignorePatterns` at the root because Oxlint doesn't inherit them through `extends`.
 
    ```ts
@@ -170,7 +170,7 @@ The error rules follow aliases and inheritance. They check the parsed comparison
 1. Install the Bun version in `package.json`. Run `bun ci --ignore-scripts` and `bun run hooks` in this repository. The commit hook checks [Conventional Commits](https://www.conventionalcommits.org/).
 2. Edit the TypeScript files under `src/`. Put each selected rule in one category per preset in `src/rule-groups.ts`. Use `bun run oxlint --rules --format=json` to look up built-in categories. Add passing and failing examples under `tests/`.
 3. Run `bun --bun run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint. CI also tests the committed `dist/` on Node 22 and 26 for compatibility.
-4. Commit the generated `dist/` files with the source changes. GitHub installs use the compiled JavaScript and type declarations without running a build.
+4. Commit the generated `dist/` files with the source changes. Both npm and GitHub installs use the compiled JavaScript and type declarations without running a build.
 5. Use a conventional PR title and squash merge. The title becomes the commit subject on `main`.
 
 `bun run build` regenerates `dist/` without running the tests. Don't edit generated files directly.
@@ -188,6 +188,12 @@ Don't bump versions or create tags by hand. After checks pass on `main`, [semant
 | `feat!: remove a preset` | Major. A `BREAKING CHANGE:` footer on a commit also works. |
 | `docs: clarify setup` or `ci: update the workflow` | None |
 
-GitHub Actions uses Bun to update `package.json`. The root package version isn't stored in `bun.lock`. Semantic-release tags the version commit and publishes the release notes on GitHub using the built-in `GITHUB_TOKEN`. It doesn't publish to npm.
+GitHub Actions runs semantic-release on Bun. It updates `package.json`, tags the version commit and publishes the release notes on GitHub. The root package version isn't stored in `bun.lock`.
+
+The `publish` job checks out that exact commit and publishes it to npm without installing dependencies or running package scripts. Only this job can request an OpenID Connect (OIDC) token. Pull requests and commits that don't produce a release skip publishing.
+
+The [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) must allow `npm publish` for `day-mon/coding-standards`, workflow `release.yml`, environment `npm`. The GitHub environment allows only `main`. No npm token goes in repository secrets.
+
+If npm publishing fails after the GitHub release succeeds, fix the cause and choose **Re-run failed jobs** in that Actions run. This reuses the release commit without creating another version.
 
 The release job runs on Bun and has its own `bun.lock`. To check changes to it, run `bun ci --cwd .github/release --ignore-scripts` and `bun --bun run check:release` from the repository root.
