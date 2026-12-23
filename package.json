@@ -1,7 +1,11 @@
 {
   "name": "@day-mon/oxlint-config",
   "version": "1.0.0",
-  "private": true,
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "packageManager": "bun@1.4.5",
   "description": "Composable Oxlint presets for JavaScript, TypeScript, Vitest, React and better-result.",
   "type": "module",
@@ -34,7 +38,6 @@
     "test": "bun run build && bun test ./tests",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --max-warnings 0 src tests oxlint.config.ts",
-    "check:release": "tsc -p .github/release && oxlint --type-aware --max-warnings 0 .github/release/run.ts",
     "check": "bun run test && bun run typecheck && bun run lint"
   },
   "commitlint": {
