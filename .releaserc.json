@@ -6,7 +6,8 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "bun pm pkg set version=${nextRelease.version}"
+        "prepareCmd": "bun pm pkg set version=${nextRelease.version}",
+        "successCmd": "printf 'commit=%s\\nversion=%s\\n' '${nextRelease.gitHead}' '${nextRelease.version}' >> \"$GITHUB_OUTPUT\""
       }
     ],
     [

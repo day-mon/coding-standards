@@ -29,10 +29,11 @@ jobs:
         run: |
           git add --intent-to-add dist
           git diff --exit-code -- dist
-      - name: Check release tooling
+      - name: Check release config
+        if: github.event_name == 'pull_request'
         run: |
           bun ci --cwd .github/release --ignore-scripts
-          bun --bun run check:release
+          bun .github/release/node_modules/.bin/semantic-release --dry-run
 
   node-compatibility:
     runs-on: ubuntu-latest
@@ -71,7 +72,7 @@ jobs:
       - run: bun ci --cwd .github/release --ignore-scripts
       - name: Run semantic-release
         id: release
-        run: bun .github/release/run.ts
+        run: bun .github/release/node_modules/.bin/semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

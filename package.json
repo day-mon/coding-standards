@@ -38,7 +38,6 @@
     "test": "bun run build && bun test ./tests",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --max-warnings 0 src tests oxlint.config.ts",
-    "check:release": "tsc -p .github/release && oxlint --type-aware --max-warnings 0 .github/release/run.ts",
     "check": "bun run test && bun run typecheck && bun run lint"
   },
   "commitlint": {
