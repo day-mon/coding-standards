@@ -188,7 +188,7 @@ Don't bump versions or create tags by hand. After checks pass on `main`, [semant
 | `feat!: remove a preset` | Major. A `BREAKING CHANGE:` footer on a commit also works. |
 | `docs: clarify setup` or `ci: update the workflow` | None |
 
-GitHub Actions runs the semantic-release CLI on Bun. It updates `package.json`, tags the version commit and publishes the release notes on GitHub. The root package version isn't stored in `bun.lock`.
+The [semantic-release action](https://github.com/cycjimmy/semantic-release-action) runs on Node 24. On pull requests it loads the release config without a write token. On `main` it uses Bun to update `package.json`, tags the version commit and publishes the release notes on GitHub. The root package version isn't stored in `bun.lock`.
 
 The `publish` job checks out that exact commit and publishes it to npm without installing dependencies or running package scripts. Only this job can request an OpenID Connect (OIDC) token. Pull requests and commits that don't produce a release skip publishing.
 
@@ -196,6 +196,4 @@ The [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) must all
 
 If npm publishing fails after the GitHub release succeeds, fix the cause and choose **Re-run failed jobs** in that Actions run. This reuses the release commit without creating another version.
 
-Release dependencies have their own lockfile in `.github/release`. The CLI includes `@semantic-release/npm` by default. Bun replaces it with an empty local package so the GitHub release job doesn't install npm or load its publishing plugin.
-
-To preview a release from `main`, run `bun ci --cwd .github/release --ignore-scripts` and `bun .github/release/node_modules/.bin/semantic-release --dry-run` from the repository root. A local preview needs Git push access and a `GITHUB_TOKEN`. On pull requests the CLI loads the config and plugins, then skips the release.
+The action installs release tools outside the project. Update their versions in `.github/workflows/release.yml` and configure the plugins in `.releaserc.json`. Leave `@semantic-release/npm` out of that list so only the `publish` job publishes to npm.
