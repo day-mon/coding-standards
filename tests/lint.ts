@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import {
+  closeSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -14,7 +17,7 @@ import type * as presets from "@day-mon/oxlint-config"
 import type { OxlintConfig } from "oxlint"
 
 const root = resolve(import.meta.dirname, "..")
-export const OXLINT_CLI = join(root, "node_modules/oxlint/bin/oxlint")
+const OXLINT_CLI = join(root, "node_modules/oxlint/bin/oxlint")
 
 type Preset = keyof typeof presets
 
@@ -36,6 +39,27 @@ interface Report {
   number_of_files: number
 }
 
+function temporaryDirectory(): string {
+  const cwd = mkdtempSync(join(tmpdir(), "oxlint-presets-"))
+  after(() => rmSync(cwd, { recursive: true, force: true }))
+  return cwd
+}
+
+export function ruleCatalog(): unknown {
+  // Bun on Linux can truncate the Oxlint catalog when stdout is a pipe.
+  const path = join(temporaryDirectory(), "rules.json")
+  const output = openSync(path, "w")
+  try {
+    execFileSync(process.execPath, [OXLINT_CLI, "--rules", "--format=json"], {
+      stdio: ["ignore", output, "pipe"],
+    })
+  } finally {
+    closeSync(output)
+  }
+  const json = readFileSync(path, "utf8")
+  return JSON.parse(json)
+}
+
 function consumer(config: Preset | Preset[] | ConsumerConfig) {
   const {
     preset,
@@ -44,8 +68,7 @@ function consumer(config: Preset | Preset[] | ConsumerConfig) {
   } = typeof config === "string" || Array.isArray(config)
     ? { preset: config }
     : config
-  const cwd = mkdtempSync(join(tmpdir(), "oxlint-presets-"))
-  after(() => rmSync(cwd, { recursive: true, force: true }))
+  const cwd = temporaryDirectory()
   const scope = join(cwd, "node_modules/@day-mon")
   mkdirSync(scope, { recursive: true })
   symlinkSync(root, join(scope, "oxlint-config"), "junction")

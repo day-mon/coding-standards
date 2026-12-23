@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
 import test from "node:test"
 import * as presets from "@day-mon/oxlint-config"
 import plugin from "@day-mon/oxlint-config/plugin"
@@ -9,7 +8,7 @@ import restriction from "@interfere/landmines/configs/restriction.json" with { t
 import suspicious from "@interfere/landmines/configs/suspicious.json" with { type: "json" }
 import { z } from "zod"
 import * as groups from "../dist/rule-groups.js"
-import { OXLINT_CLI } from "./lint.ts"
+import { ruleCatalog } from "./lint.ts"
 
 const { cloudflare, ...explicit } = presets
 const selected = Object.entries(groups).flatMap(([preset, categories]) =>
@@ -38,17 +37,12 @@ await test("each explicit rule belongs to one category in its own preset", () =>
 })
 
 function oxlintCategories(): Map<string, string> {
-  const output = execFileSync(
-    process.execPath,
-    [OXLINT_CLI, "--rules", "--format=json"],
-    { encoding: "utf8" },
-  )
   const rule = z.object({
     scope: z.string(),
     value: z.string(),
     category: z.string(),
   })
-  const catalog = z.array(rule).parse(JSON.parse(output))
+  const catalog = z.array(rule).parse(ruleCatalog())
   return new Map(
     catalog.map(({ scope, value, category }) => [
       scope === "eslint" ? value : `${scope}/${value}`,
