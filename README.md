@@ -4,10 +4,10 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 
 ## Use it in a TypeScript project
 
-1. Install from GitHub with Node 22.18 or later. This package isn't published to npm.
+1. Install from GitHub with Node 22.18+ on the 22.x line, or Node 24.11 or later. This package isn't published to npm.
 
    ```sh
-   npm install -DE --allow-git=root oxlint@1.81.0 oxlint-tsgolint@7.0.2001 'github:day-mon/coding-standards#v0.1.1'
+   npm install -DE --allow-git=root oxlint@1.81.0 oxlint-tsgolint@7.0.2001 'github:day-mon/coding-standards#v0.2.0'
    ```
 
    npm 12 blocks Git dependencies by default. `--allow-git=root` permits direct Git dependencies for this command. Omit the flag on older npm versions.
@@ -43,11 +43,26 @@ Import any combination of these named exports. Add each one to `extends` once. N
 | `typescript` | Type imports, interfaces, assertions, `any`, `ReturnType`, `Parameters` and type-aware checks such as floating promises. A string fallback with `\|\|` can still handle empty strings. |
 | `vitest` | Test and spec files and files in `__tests__`. Prefer `test`, `test.for` and `toStrictEqual`. Reject focused tests and conditional assertions. |
 | `react` | Hook usage, dependency arrays, JSX keys, duplicate props and direct state mutation. |
-| `betterResult` | Unchecked `unwrap`, silent `unwrapOr` and checking a Result object as a boolean. |
+| `betterResult` | Result handling, error propagation, callback failures and tagged error classes. |
+| `antiSlop` | 17 [anti-slop](https://github.com/dmmulroy/anti-slop) rules plus Oxlint's accumulating-spread check. Includes stricter policies on mocks, `typeof`, `unknown` and assertions. |
+| `landmines` | Five [Landmines](https://github.com/interfere-inc/landmines) checks for fixed sleeps, retries that mask flakes, test doubles, polling and unhandled MSW requests. |
+| `landminesStructure` | Landmines' test names and colocation rules. Skip this preset if you keep tests in a separate `tests/` tree. |
 
 For JavaScript alone, use `base` without `oxlint-tsgolint` or `--type-aware`. The [preset definitions](src/index.ts) list every explicit rule. Oxlint also enables its default correctness checks.
 
-## Custom rules
+The `antiSlop` preset uses the compiled [MIT-licensed fork](https://github.com/aranlucas/oxlint-plugin-anti-slop) of the [upstream rules](https://github.com/dmmulroy/anti-slop/tree/13909c9e07590f5a85d93c62712259fe14a883f7). It does not include Effect. None of the other presets enable these third-party rules.
+
+## What a diagnostic looks like
+
+Every `day-mon` and `day-mon-result` error or warning shows a correct example in the diagnostic itself. For example, `loadOrder().id` produces:
+
+```text
+day-mon(name-call-result): Name the result before reading a property. Example: const order = loadOrder(); return order.id;
+```
+
+Examples illustrate the pattern. Adapt the names and return values to your code. Oxlint and third-party plugins supply their own messages.
+
+## Custom rules in `base`
 
 `day-mon/name-call-result` requires a binding before you read a property or index from a call, constructor or tagged template. It checks optional and awaited expressions too.
 
@@ -63,17 +78,48 @@ const labels = input.trim().split(".")
 
 Destructuring, method chains and Vitest matcher chains such as `expect(value).not.toBe(null)` are allowed. The rule checks for a binding, not the quality of its name.
 
-`day-mon/named-options` flags functions with optional inputs or more than two parameters. Use one destructured object with a named interface. The rule skips inline callbacks, typed function variables, decorated signatures and methods on classes that extend or implement another type.
+`day-mon/named-options` flags optional inputs and signatures with more than two parameters, including interface methods, function types and constructors. Use one destructured object. In TypeScript, name the options type when fields are optional, have defaults or number more than two. The rule skips inline callbacks, typed function variables, decorated signatures and methods on classes that extend or implement another type.
 
-`day-mon/no-catch` rejects catch blocks but permits `try` with `finally`. `day-mon/no-iife` rejects immediately invoked function expressions.
+If an external interface fixes the signature, exempt only its exact method in a file override:
 
-The `betterResult` rules follow direct imports from `better-result`, local `const` aliases and common method chains. They don't use the TypeScript compiler to infer arbitrary return types across files.
+```ts
+export default defineConfig({
+  extends: [base, typescript],
+  overrides: [{
+    files: ["src/adapters/parser.ts"],
+    rules: {
+      "day-mon/named-options": ["error", { externalMethods: ["Parser.parse"] }],
+    },
+  }],
+})
+```
+
+| Rule | Preferred pattern |
+| --- | --- |
+| `day-mon/no-placeholder-arguments` | Use `loadOrders({ limit: 10 })` instead of skipping a positional argument with `undefined` or `{}`. |
+| `day-mon/no-inline-object-assertion` | Validate untrusted data with `UserSchema.parse(input)` rather than asserting an inline type, including one inside a generic. |
+| `day-mon/no-class-name-self-reference` | Use `this.parse(text)` inside a static method. Use the class name from instance methods. |
+| `day-mon/no-interpolated-log-message` | Keep the message stable: `logger.info({ userId }, "user loaded")`. |
+| `day-mon/no-manual-error-serialization` | Pass the error intact: `logger.error({ err }, "read failed")`. |
+| `day-mon/no-regex-on-serialized-json` | Check a field directly: `expect(order.status).toBe("paid")`. |
+| `day-mon/no-catch` | Handle expected failures at the boundary, for example `await load().catch(handleFailure)`. `try` with `finally` is allowed. |
+| `day-mon/no-iife` | Declare a named function and call it separately. |
+
+## Custom rules in `betterResult`
+
+These rules follow `better-result` imports, local `const` aliases and method chains. When syntax alone isn't enough, they use the nearest `tsconfig.json` and the TypeScript checker bundled with `ts-morph` to identify `Ok` and `Err` declarations, including return types from other files. The consuming project must be able to resolve `better-result`. Unresolved types and unrelated objects with an `unwrap` method don't establish Result identity.
 
 | Rule | Preferred pattern |
 | --- | --- |
 | `day-mon-result/no-unwrap` | Return the Result or handle both cases with `match`. |
 | `day-mon-result/no-silent-fallback` | Observe the failure with `tapError` before `unwrapOr`. |
 | `day-mon-result/no-truthy-result` | Check `isOk()` or `isErr()` instead of testing the object. |
+| `day-mon-result/no-throw-result-error` | Return the failed Result instead of throwing its error. |
+| `day-mon-result/no-result-error-forwarding` | Return the existing failure instead of rebuilding it with `Result.err`. In `Result.gen`, propagate it with `yield*`. |
+| `day-mon-result/no-throw-in-result-callback` | Capture throwing operations with `Result.try` or `Result.tryPromise` inside an inline callback. |
+| `day-mon-result/no-error-message-matching` | Branch on a tag or typed field, not the error message. |
+| `day-mon-result/no-error-subclass` | Define a `TaggedError` instead of extending a built-in `Error` class. |
+| `day-mon-result/tagged-error-placement` | Put one tagged error in each file. For example, put `OrderMissingError` in `errors/order-missing.error.ts`. |
 
 ## Maintain the package
 

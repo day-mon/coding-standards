@@ -9,6 +9,12 @@ export const base: OxlintConfig = {
     "day-mon/named-options": "error",
     "day-mon/no-catch": "error",
     "day-mon/no-iife": "error",
+    "day-mon/no-class-name-self-reference": "error",
+    "day-mon/no-inline-object-assertion": "error",
+    "day-mon/no-placeholder-arguments": "error",
+    "day-mon/no-interpolated-log-message": "error",
+    "day-mon/no-manual-error-serialization": "error",
+    "day-mon/no-regex-on-serialized-json": "error",
     complexity: ["error", 8],
     "max-depth": ["error", 2],
     eqeqeq: ["error", "always"],
@@ -116,5 +122,61 @@ export const betterResult: OxlintConfig = {
     "day-mon-result/no-unwrap": "error",
     "day-mon-result/no-silent-fallback": "error",
     "day-mon-result/no-truthy-result": "error",
+    "day-mon-result/no-error-message-matching": "error",
+    "day-mon-result/no-error-subclass": "error",
+    "day-mon-result/tagged-error-placement": "error",
+    "day-mon-result/no-throw-result-error": "error",
+    "day-mon-result/no-result-error-forwarding": "error",
+    "day-mon-result/no-throw-in-result-callback": "error",
+  },
+}
+
+export const antiSlop: OxlintConfig = {
+  plugins: ["oxc"],
+  jsPlugins: [
+    fileURLToPath(import.meta.resolve("@aranlucas/oxlint-plugin-anti-slop")),
+  ],
+  rules: {
+    "oxc/no-accumulating-spread": "error",
+    "anti-slop/no-array-filter-map": "error",
+    "anti-slop/no-chained-type-assertions": "error",
+    "anti-slop/no-conditional-empty-object-spread": "error",
+    "anti-slop/no-known-value-widening": "error",
+    "anti-slop/no-module-mocking": "error",
+    "anti-slop/no-object-parameters": "error",
+    "anti-slop/no-reduce-accumulator-copy": "error",
+    "anti-slop/no-reflect-apply": "error",
+    "anti-slop/no-reflect-get": "error",
+    "anti-slop/no-runtime-typeof": "error",
+    "anti-slop/no-shape-in-symbol-names": "error",
+    "anti-slop/no-unknown-parameters": "error",
+    "anti-slop/no-unknown-returns": "error",
+    "anti-slop/no-unknown-type-aliases": "error",
+    "anti-slop/no-unsafe-dictionary-type": "error",
+    "anti-slop/no-widen-then-assert": "error",
+    "anti-slop/require-safety-comment-for-type-assertion": "error",
+  },
+}
+
+const landminesPlugin = fileURLToPath(
+  import.meta.resolve("@interfere/landmines"),
+)
+
+export const landmines: OxlintConfig = {
+  jsPlugins: [landminesPlugin],
+  rules: {
+    "landmines/no-fixed-sleep": "error",
+    "landmines/no-flake-masking": "error",
+    "landmines/no-test-doubles": "error",
+    "landmines/no-unsignaled-poll": "error",
+    "landmines/strict-msw": "error",
+  },
+}
+
+export const landminesStructure: OxlintConfig = {
+  jsPlugins: [landminesPlugin],
+  rules: {
+    "landmines/colocated-tests": "error",
+    "landmines/test-file-names": "error",
   },
 }

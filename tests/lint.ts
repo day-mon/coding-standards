@@ -11,46 +11,79 @@ import { tmpdir } from "node:os"
 import { delimiter, dirname, join, relative, resolve } from "node:path"
 import { after } from "node:test"
 import type * as presets from "@day-mon/oxlint-config"
+import type { OxlintConfig } from "oxlint"
 
 const root = resolve(import.meta.dirname, "..")
 const cli = join(root, "node_modules/oxlint/bin/oxlint")
 
 type Preset = keyof typeof presets
 
+interface ConsumerConfig {
+  preset: Preset | Preset[]
+  overrides?: OxlintConfig["overrides"]
+}
+
+interface Finding {
+  filename: string
+  code: string
+  severity: string
+  message: string
+}
+
 interface Report {
-  diagnostics: { filename: string; code: string }[]
+  diagnostics: Finding[]
   number_of_files: number
 }
 
-export function lint(
-  preset: Preset | Preset[],
-  files: Record<string, string>,
-): Record<string, string[]> {
+function consumer(config: Preset | Preset[] | ConsumerConfig) {
+  const { preset, overrides = [] } =
+    typeof config === "string" || Array.isArray(config)
+      ? { preset: config }
+      : config
   const cwd = mkdtempSync(join(tmpdir(), "oxlint-presets-"))
   after(() => rmSync(cwd, { recursive: true, force: true }))
   const scope = join(cwd, "node_modules/@day-mon")
   mkdirSync(scope, { recursive: true })
   symlinkSync(root, join(scope, "oxlint-config"), "junction")
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ type: "module" }))
+  if (preset.includes("betterResult")) {
+    symlinkSync(
+      join(root, "node_modules/better-result"),
+      join(cwd, "node_modules/better-result"),
+      "junction",
+    )
+  }
   const names = [preset].flat().join(", ")
   writeFileSync(
     join(cwd, "oxlint.config.mts"),
     `
     import { ${names} } from "@day-mon/oxlint-config";
-    export default { extends: [${names}] };
+    export default { extends: [${names}], overrides: ${JSON.stringify(overrides)} };
   `,
   )
   writeFileSync(
     join(cwd, "tsconfig.json"),
     JSON.stringify({
-      compilerOptions: { target: "ES2023", strict: true, noEmit: true },
+      compilerOptions: {
+        target: "ES2023",
+        module: "NodeNext",
+        strict: true,
+        noEmit: true,
+      },
     }),
   )
-  const findings: Record<string, string[]> = {}
+  return { cwd, preset }
+}
+
+export function diagnostics(
+  config: Preset | Preset[] | ConsumerConfig,
+  files: Record<string, string>,
+): Finding[] {
+  const { cwd, preset } = consumer(config)
   for (const [path, source] of Object.entries(files)) {
     const file = join(cwd, path)
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, source)
-    findings[path] = []
   }
   const paths = Object.keys(files)
   const args = [cli, "--format=json", "--threads=1", ...paths]
@@ -65,9 +98,23 @@ export function lint(
   assert.ok(run.stdout.startsWith("{"), run.stderr || run.stdout)
   const report: Report = JSON.parse(run.stdout)
   assert.equal(report.number_of_files, paths.length, run.stdout)
-  for (const { filename, code } of report.diagnostics) {
-    const path = relative(cwd, resolve(cwd, filename))
-    findings[path].push(code)
+  return report.diagnostics.map((finding) => ({
+    ...finding,
+    filename: relative(cwd, resolve(cwd, finding.filename)),
+  }))
+}
+
+export function lint(
+  config: Preset | Preset[] | ConsumerConfig,
+  files: Record<string, string>,
+): Record<string, string[]> {
+  const findings: Record<string, string[]> = {}
+  for (const path of Object.keys(files)) findings[path] = []
+  for (const { filename, code, message } of diagnostics(config, files)) {
+    if (code.startsWith("day-mon(") || code.startsWith("day-mon-result(")) {
+      assert.ok(message.includes("Example: "), `${code}: ${message}`)
+    }
+    findings[filename].push(code)
   }
   for (const codes of Object.values(findings)) codes.sort()
   return findings

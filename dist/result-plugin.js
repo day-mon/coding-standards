@@ -1,4 +1,7 @@
-import { isResult, methodName, ResultOrigin } from "./rules/result-origin.js";
+import { methodName } from "./rules/binding.js";
+import { isResult, ResultOrigin } from "./rules/result-origin.js";
+import { noErrorMessageMatching, noErrorSubclass, taggedErrorPlacement, } from "./rules/errors.js";
+import { noResultErrorForwarding, noThrowInResultCallback, noThrowResultError, } from "./rules/result-failures.js";
 const noUnwrap = {
     create(context) {
         const origin = new ResultOrigin(context);
@@ -12,7 +15,7 @@ const noUnwrap = {
                     return;
                 context.report({
                     node: callee.property,
-                    message: "Handle the error with match or propagate the Result instead of unwrapping it.",
+                    message: "Handle both outcomes instead of unwrapping. Example: return result.match({ ok: showOrder, err: showError });",
                 });
             },
         };
@@ -35,7 +38,7 @@ const noSilentFallback = {
                     return;
                 context.report({
                     node: callee.property,
-                    message: "Use tapError to report the failure before returning a fallback, or handle both cases with match.",
+                    message: "Report the failure before using a fallback. Example: return result.tapError(report).unwrapOr(0);",
                 });
             },
         };
@@ -49,7 +52,7 @@ const noTruthyResult = {
                 return;
             context.report({
                 node,
-                message: "A Result object is always truthy. Test isOk() or isErr() instead.",
+                message: "A Result is always truthy. Example: if (result.isOk()) return result.value;",
             });
         }
         return {
@@ -65,6 +68,15 @@ const noTruthyResult = {
                 if (node.operator === "!")
                     check(node.argument);
             },
+            CallExpression({ callee, arguments: args }) {
+                if (callee.type !== "Identifier" || callee.name !== "Boolean")
+                    return;
+                const [value] = args;
+                if (!value || value.type === "SpreadElement")
+                    return;
+                if (context.sourceCode.isGlobalReference(callee))
+                    check(value);
+            },
             LogicalExpression(node) {
                 if (node.operator !== "??")
                     check(node.left);
@@ -78,6 +90,12 @@ const resultPlugin = {
         "no-unwrap": noUnwrap,
         "no-silent-fallback": noSilentFallback,
         "no-truthy-result": noTruthyResult,
+        "no-error-message-matching": noErrorMessageMatching,
+        "no-error-subclass": noErrorSubclass,
+        "tagged-error-placement": taggedErrorPlacement,
+        "no-throw-result-error": noThrowResultError,
+        "no-result-error-forwarding": noResultErrorForwarding,
+        "no-throw-in-result-callback": noThrowInResultCallback,
     },
 };
 export default resultPlugin;

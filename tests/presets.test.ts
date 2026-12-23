@@ -99,18 +99,30 @@ await test("allows Vitest matcher chains without exempting unrelated property re
 
 await test("combines all preset plugins in one consumer", () => {
   assert.deepEqual(
-    lint(["base", "typescript", "vitest", "react", "betterResult"], {
-      "src/list.tsx":
-        "export const List = ({ids}) => ids.map(id => <li>{id}</li>);",
-      "src/types.ts": "export type Value = any;",
-      "src/now.js": "export const time = new Date().getTime();",
-      "src/key.ts":
-        "export const name = new URL('https://example.org').hostname;",
-      "src/result.ts": `import { Result } from "better-result"; export const x = Result.ok(42).unwrap();`,
-      "src/list.test.ts": `import { test, expect } from "vitest";
+    lint(
+      [
+        "base",
+        "typescript",
+        "vitest",
+        "react",
+        "betterResult",
+        "antiSlop",
+        "landmines",
+        "landminesStructure",
+      ],
+      {
+        "src/list.tsx":
+          "export const List = ({ids}) => ids.map(id => <li>{id}</li>);",
+        "src/types.ts": "export type Value = any;",
+        "src/now.js": "export const time = new Date().getTime();",
+        "src/key.ts":
+          "export const name = new URL('https://example.org').hostname;",
+        "src/result.ts": `import { Result } from "better-result"; export const x = Result.ok(42).unwrap();`,
+        "src/list.test.ts": `import { test, expect } from "vitest";
       test.only("checks the list", () => expect([]).toStrictEqual([]));`,
-      "src/all.test.tsx": `export const render = (ids: any) => ids.map(id => <li>{id}</li>);`,
-    }),
+        "src/all.test.tsx": `export const render = (ids: any) => ids.map(id => <li>{id}</li>);`,
+      },
+    ),
     {
       "src/list.tsx": ["react(jsx-key)"],
       "src/types.ts": ["typescript(no-explicit-any)"],

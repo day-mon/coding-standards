@@ -1,13 +1,4 @@
-import { declarationOf, importedName } from "./binding.js";
-function isTransparentWrapper(node) {
-    return (node.type === "ChainExpression" ||
-        node.type === "ParenthesizedExpression" ||
-        node.type === "TSAsExpression" ||
-        node.type === "TSSatisfiesExpression" ||
-        node.type === "TSTypeAssertion" ||
-        node.type === "TSNonNullExpression" ||
-        node.type === "TSInstantiationExpression");
-}
+import { declarationOf, importedName, isTransparentWrapper } from "./binding.js";
 function unwrapCallResult(expression) {
     let current = expression;
     while (true) {
@@ -126,7 +117,7 @@ const nameCallResult = {
             description: "Require naming a call or constructor result before reading a property or index from it.",
         },
         messages: {
-            nameCallResult: "Name this call or constructor result before reading a property or index from it.",
+            nameCallResult: "Name the result before reading a property. Example: const order = loadOrder(); return order.id;",
         },
     },
     create(context) {

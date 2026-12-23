@@ -1,17 +1,21 @@
 var _a;
-import { declarationOf, importedName } from "./binding.js";
-export function methodName(member) {
-    const { property, computed } = member;
-    if (!computed && property.type === "Identifier")
-        return property.name;
-    if (property.type === "Literal" && typeof property.value === "string")
-        return property.value;
-    return null;
-}
+import { constInitializer, declarationOf, importedName, isTransparentWrapper, methodName, } from "./binding.js";
+import { ResultType } from "./result-type.js";
 export function isResult(origin) {
     return origin === "result" || origin === "observed";
 }
 export class ResultOrigin {
+    static #typedExpressions = new Set([
+        "Identifier",
+        "MemberExpression",
+        "CallExpression",
+        "AwaitExpression",
+        "ConditionalExpression",
+        "LogicalExpression",
+        "TSAsExpression",
+        "TSNonNullExpression",
+        "TSTypeAssertion",
+    ]);
     static #factories = new Set([
         "ok",
         "err",
@@ -40,20 +44,25 @@ export class ResultOrigin {
         "tryRecover",
         "tryRecoverAsync",
     ]);
-    #origins = new WeakMap();
+    static #origins = new WeakMap();
     #context;
     constructor(context) {
         this.#context = context;
     }
     of(node) {
-        const cached = this.#origins.get(node);
+        const cached = _a.#origins.get(node);
         if (cached !== undefined)
             return cached;
         // Mark the node before following const aliases, which can form cycles.
-        this.#origins.set(node, null);
-        const origin = this.#resolve(node);
-        this.#origins.set(node, origin);
+        _a.#origins.set(node, null);
+        const origin = this.#resolve(node) ?? this.#inferred(node);
+        _a.#origins.set(node, origin);
         return origin;
+    }
+    #inferred(node) {
+        if (!_a.#typedExpressions.has(node.type))
+            return null;
+        return ResultType.matches(this.#context, node) ? "result" : null;
     }
     #resolve(node) {
         if (node.type === "Identifier")
@@ -62,20 +71,20 @@ export class ResultOrigin {
             return this.#call(node);
         if (node.type === "AwaitExpression")
             return this.of(node.argument);
+        if (node.type === "ConditionalExpression")
+            return this.#conditional(node);
         if (node.type === "MemberExpression" && methodName(node) === "Result") {
             return this.of(node.object) === "namespace" ? "factory" : null;
         }
         return this.#wrapped(node);
     }
+    #conditional(node) {
+        const left = this.of(node.consequent);
+        const right = this.of(node.alternate);
+        return left === right ? left : null;
+    }
     #wrapped(node) {
-        if (node.type === "ChainExpression" ||
-            node.type === "TSAsExpression" ||
-            node.type === "TSNonNullExpression" ||
-            node.type === "TSSatisfiesExpression" ||
-            node.type === "TSTypeAssertion") {
-            return this.of(node.expression);
-        }
-        return null;
+        return isTransparentWrapper(node) ? this.of(node.expression) : null;
     }
     #binding(id) {
         const declaration = declarationOf(this.#context, id);
@@ -83,12 +92,8 @@ export class ResultOrigin {
             return null;
         if (declaration.type !== "VariableDeclarator")
             return this.#import(declaration);
-        const { parent, init } = declaration;
-        if (parent.type !== "VariableDeclaration" || parent.kind !== "const")
-            return null;
-        if (declaration.id.type !== "Identifier" || !init)
-            return null;
-        return this.of(init);
+        const init = constInitializer(declaration);
+        return init ? this.of(init) : null;
     }
     #import(node) {
         const name = importedName(node, "better-result");
@@ -99,17 +104,26 @@ export class ResultOrigin {
     #call(call) {
         const { callee } = call;
         if (callee.type !== "MemberExpression")
-            return null;
+            return this.of(callee) === "observer" ? "observed" : null;
         const name = methodName(callee);
         if (!name)
             return null;
+        const [first] = call.arguments;
+        if (name === "then" &&
+            call.arguments.length === 1 &&
+            this.of(first) === "observer")
+            return "observed";
         const receiver = this.of(callee.object);
-        if (receiver === "factory" && _a.#factories.has(name))
+        if (receiver !== "factory")
+            return _a.#transform(name, receiver);
+        return this.#staticCall(name, call);
+    }
+    #staticCall(name, call) {
+        if (_a.#factories.has(name))
             return "result";
-        if (receiver === "factory" && call.arguments.length >= 2) {
+        if (call.arguments.length >= 2)
             return _a.#transform(name, this.of(call.arguments[0]));
-        }
-        return _a.#transform(name, receiver);
+        return _a.#observations.has(name) ? "observer" : null;
     }
     static #transform(name, receiver) {
         if (!isResult(receiver))

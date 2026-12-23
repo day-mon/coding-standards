@@ -1,21 +1,9 @@
 import type { Context, ESTree, Rule } from "@oxlint/plugins"
-import { declarationOf, importedName } from "./binding.ts"
+import { declarationOf, importedName, isTransparentWrapper } from "./binding.ts"
 
 interface ParentLink {
   current: ESTree.Node
   parent: ESTree.Node | null
-}
-
-function isTransparentWrapper(node: ESTree.Node) {
-  return (
-    node.type === "ChainExpression" ||
-    node.type === "ParenthesizedExpression" ||
-    node.type === "TSAsExpression" ||
-    node.type === "TSSatisfiesExpression" ||
-    node.type === "TSTypeAssertion" ||
-    node.type === "TSNonNullExpression" ||
-    node.type === "TSInstantiationExpression"
-  )
 }
 
 function unwrapCallResult(expression: ESTree.Expression): ESTree.Expression {
@@ -168,7 +156,7 @@ const nameCallResult: Rule = {
     },
     messages: {
       nameCallResult:
-        "Name this call or constructor result before reading a property or index from it.",
+        "Name the result before reading a property. Example: const order = loadOrder(); return order.id;",
     },
   },
   create(context) {

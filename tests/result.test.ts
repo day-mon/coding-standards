@@ -84,3 +84,154 @@ await test("does not infer provenance from names alone", () => {
     },
   )
 })
+
+await test("checks Results returned by other modules without matching lookalike types", () => {
+  const load = `import {load} from "./inventory.js";`
+  assert.deepEqual(
+    lint("betterResult", {
+      "inventory.ts": `import type { Result as Outcome } from "better-result";
+        export declare function load(): Outcome<number, Error>;
+        export declare function refresh(): Promise<Outcome<number, Error>>;`,
+      "read.ts": `${load} export const quantity = load().unwrap();`,
+      "read-async.ts": `import {refresh} from "./inventory.js";
+        export async function update() { return (await refresh()).unwrapOr(0); }`,
+      "condition.ts": `${load} if (load()) display();`,
+      "observed.ts": `${load} const count = load().tapError(report);
+        export const quantity = count.map(Math.abs).unwrapOr(0);`,
+      "union.ts": `${load} const count = maybe ? load() : undefined;
+        if (count) display(count);`,
+      "foreign.ts": `interface Ok { unwrap(): number }
+        declare function load(): Ok; export const n = load().unwrap();`,
+      "nested.ts": `import type { Result } from "better-result";
+        export function show(input: {count: Result<number, Error>}) { return input.count.unwrap(); }`,
+    }),
+    {
+      "inventory.ts": [],
+      "read.ts": ["day-mon-result(no-unwrap)"],
+      "read-async.ts": ["day-mon-result(no-silent-fallback)"],
+      "condition.ts": ["day-mon-result(no-truthy-result)"],
+      "observed.ts": [],
+      "union.ts": [],
+      "foreign.ts": [],
+      "nested.ts": ["day-mon-result(no-unwrap)"],
+    },
+  )
+})
+
+await test("distinguishes optional access and type assertions from presence checks", () => {
+  const setup = `import type {Result} from "better-result";
+    declare const value: Result<number, Error> | undefined;`
+  const error = ["day-mon-result(no-unwrap)"]
+  assert.deepEqual(
+    lint("betterResult", {
+      "optional.ts": `${setup} export const n = value?.unwrap();`,
+      "asserted.ts": `${setup} export const n = value!.unwrap();`,
+      "cast.ts": `${setup} export const n = (value as Result<number, Error>).unwrap();`,
+      "presence.ts": `${setup} if (value) display(value);`,
+      "boolean.ts": `${setup} export const ok = Boolean(value!);`,
+      "shadow.ts": `${setup} export function read(Boolean) { return Boolean(value!); }`,
+    }),
+    {
+      "optional.ts": error,
+      "asserted.ts": error,
+      "cast.ts": error,
+      "presence.ts": [],
+      "boolean.ts": ["day-mon-result(no-truthy-result)"],
+      "shadow.ts": [],
+    },
+  )
+})
+
+await test("keeps error observation through curried functions and async chains", () => {
+  const setup = `import {Result} from "better-result";
+    declare function load(): Promise<Result<number, Error>>;
+    declare function report(error: Error): void;`
+  const error = ["day-mon-result(no-silent-fallback)"]
+  assert.deepEqual(
+    lint("betterResult", {
+      "then.ts": `${setup} const item = await load().then(Result.tapError(report));
+        export const value = item.unwrapOr(0);`,
+      "alias.ts": `${setup} const observe = Result.tapError(report);
+        export const value = observe(await load()).unwrapOr(0);`,
+      "inline.ts": `${setup} export const value = Result.tapError(report)(await load()).unwrapOr(0);`,
+      "both.ts": `${setup} const a = await load(); const b = await load();
+        export const value = (flag ? a.tapError(report) : b.tapError(report)).unwrapOr(0);`,
+      "one.ts": `${setup} const a = await load(); const b = await load();
+        export const value = (flag ? a.tapError(report) : b).unwrapOr(0);`,
+      "ordinary.ts": `${setup} const item = await load().then(x => x);
+        export const value = item.unwrapOr(0);`,
+    }),
+    {
+      "then.ts": [],
+      "alias.ts": [],
+      "inline.ts": [],
+      "both.ts": [],
+      "one.ts": error,
+      "ordinary.ts": error,
+    },
+  )
+})
+
+await test("propagates the same failure instead of throwing it or rebuilding it", () => {
+  const setup = `import {Result as R} from "better-result";
+    export function read(item: R<number, Error>, _other: R<number, Error>) {`
+  const forward = ["day-mon-result(no-result-error-forwarding)"]
+  assert.deepEqual(
+    lint("betterResult", {
+      "throw.ts": `${setup} if (item.isErr()) throw item.error; }`,
+      "alias.ts": `${setup} if (item.isErr()) { const fault = item.error; throw fault; } }`,
+      "cast.ts": `${setup} if (item.isErr()) throw (item.error as Error); }`,
+      "rebuild.ts": `${setup} if (item.isErr()) return R.err(item.error); }`,
+      "static.ts": `${setup} if (R.isError(item)) { return R.err(item.error); } }`,
+      "different.ts": `${setup} if (item.isErr()) return R.err(_other.error); }`,
+      "mapped.ts": `${setup} if (item.isErr()) return R.err(wrap(item.error)); }`,
+      "direct.ts": `${setup} if (item.isErr()) return item; }`,
+      "foreign.ts": `export function run(box:{error:Error}) {throw box.error;}`,
+    }),
+    {
+      "throw.ts": ["day-mon-result(no-throw-result-error)"],
+      "alias.ts": ["day-mon-result(no-throw-result-error)"],
+      "cast.ts": ["day-mon-result(no-throw-result-error)"],
+      "rebuild.ts": forward,
+      "static.ts": forward,
+      "different.ts": [],
+      "mapped.ts": [],
+      "direct.ts": [],
+      "foreign.ts": [],
+    },
+  )
+})
+
+await test("rejects throws and explicit rejections only inside Result callbacks", () => {
+  const prefix = `import {Result} from "better-result"; const cost = Result.ok(5);`
+  const fail = `() => { throw new Error("failed") }`
+  const error = ["day-mon-result(no-throw-in-result-callback)"]
+  assert.deepEqual(
+    lint("betterResult", {
+      "map.ts": `${prefix} cost.map(${fail});`,
+      "match.ts": `${prefix} cost.match({ok: ${fail}, err: report});`,
+      "async.ts": `${prefix} cost.andThenAsync(() => Promise.reject(new Error("failed")));`,
+      "static.ts": `${prefix} Result.map(cost, ${fail});`,
+      "generator.ts": `${prefix} Result.gen(function* () { yield* cost; throw new Error(); });`,
+      "catch.ts": `import {Result} from "better-result"; Result.try({try: ${fail}, catch: ${fail}});`,
+      "caught.ts": `${prefix} cost.map(() => { try { throw new Error() } catch { return 1 } });`,
+      "boundary.ts": `${prefix} cost.map(() => Result.try(${fail}));`,
+      "nested.ts": `${prefix} cost.map(() => [1].map(${fail}));`,
+      "ordinary.ts": `[1].map(${fail});`,
+      "shadowed.ts": `${prefix} export function run(Promise) {cost.tap(() => Promise.reject(2))}`,
+    }),
+    {
+      "map.ts": error,
+      "match.ts": error,
+      "async.ts": error,
+      "static.ts": error,
+      "generator.ts": error,
+      "catch.ts": error,
+      "caught.ts": [],
+      "boundary.ts": [],
+      "nested.ts": [],
+      "ordinary.ts": [],
+      "shadowed.ts": [],
+    },
+  )
+})

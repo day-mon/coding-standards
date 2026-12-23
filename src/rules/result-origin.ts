@@ -1,21 +1,37 @@
 import type { Context, ESTree } from "@oxlint/plugins"
-import { declarationOf, importedName } from "./binding.ts"
+import {
+  constInitializer,
+  declarationOf,
+  importedName,
+  isTransparentWrapper,
+  methodName,
+} from "./binding.ts"
+import { ResultType } from "./result-type.ts"
 
-type Origin = "namespace" | "factory" | "result" | "observed" | null
-
-export function methodName(member: ESTree.MemberExpression): string | null {
-  const { property, computed } = member
-  if (!computed && property.type === "Identifier") return property.name
-  if (property.type === "Literal" && typeof property.value === "string")
-    return property.value
-  return null
-}
+type Origin =
+  | "namespace"
+  | "factory"
+  | "observer"
+  | "result"
+  | "observed"
+  | null
 
 export function isResult(origin: Origin): origin is "result" | "observed" {
   return origin === "result" || origin === "observed"
 }
 
 export class ResultOrigin {
+  static readonly #typedExpressions = new Set<ESTree.Node["type"]>([
+    "Identifier",
+    "MemberExpression",
+    "CallExpression",
+    "AwaitExpression",
+    "ConditionalExpression",
+    "LogicalExpression",
+    "TSAsExpression",
+    "TSNonNullExpression",
+    "TSTypeAssertion",
+  ])
   static readonly #factories = new Set([
     "ok",
     "err",
@@ -45,7 +61,7 @@ export class ResultOrigin {
     "tryRecoverAsync",
   ])
 
-  readonly #origins = new WeakMap<ESTree.Node, Origin>()
+  static readonly #origins = new WeakMap<ESTree.Node, Origin>()
   readonly #context: Context
 
   constructor(context: Context) {
@@ -53,36 +69,39 @@ export class ResultOrigin {
   }
 
   of(node: ESTree.Node): Origin {
-    const cached = this.#origins.get(node)
+    const cached = ResultOrigin.#origins.get(node)
     if (cached !== undefined) return cached
     // Mark the node before following const aliases, which can form cycles.
-    this.#origins.set(node, null)
-    const origin = this.#resolve(node)
-    this.#origins.set(node, origin)
+    ResultOrigin.#origins.set(node, null)
+    const origin = this.#resolve(node) ?? this.#inferred(node)
+    ResultOrigin.#origins.set(node, origin)
     return origin
+  }
+
+  #inferred(node: ESTree.Node): Origin {
+    if (!ResultOrigin.#typedExpressions.has(node.type)) return null
+    return ResultType.matches(this.#context, node) ? "result" : null
   }
 
   #resolve(node: ESTree.Node): Origin {
     if (node.type === "Identifier") return this.#binding(node)
     if (node.type === "CallExpression") return this.#call(node)
     if (node.type === "AwaitExpression") return this.of(node.argument)
+    if (node.type === "ConditionalExpression") return this.#conditional(node)
     if (node.type === "MemberExpression" && methodName(node) === "Result") {
       return this.of(node.object) === "namespace" ? "factory" : null
     }
     return this.#wrapped(node)
   }
 
+  #conditional(node: ESTree.ConditionalExpression): Origin {
+    const left = this.of(node.consequent)
+    const right = this.of(node.alternate)
+    return left === right ? left : null
+  }
+
   #wrapped(node: ESTree.Node): Origin {
-    if (
-      node.type === "ChainExpression" ||
-      node.type === "TSAsExpression" ||
-      node.type === "TSNonNullExpression" ||
-      node.type === "TSSatisfiesExpression" ||
-      node.type === "TSTypeAssertion"
-    ) {
-      return this.of(node.expression)
-    }
-    return null
+    return isTransparentWrapper(node) ? this.of(node.expression) : null
   }
 
   #binding(id: ESTree.Node): Origin {
@@ -90,11 +109,8 @@ export class ResultOrigin {
     if (!declaration) return null
     if (declaration.type !== "VariableDeclarator")
       return this.#import(declaration)
-    const { parent, init } = declaration
-    if (parent.type !== "VariableDeclaration" || parent.kind !== "const")
-      return null
-    if (declaration.id.type !== "Identifier" || !init) return null
-    return this.of(init)
+    const init = constInitializer(declaration)
+    return init ? this.of(init) : null
   }
 
   #import(node: ESTree.Node): Origin {
@@ -105,16 +121,27 @@ export class ResultOrigin {
 
   #call(call: ESTree.CallExpression): Origin {
     const { callee } = call
-    if (callee.type !== "MemberExpression") return null
+    if (callee.type !== "MemberExpression")
+      return this.of(callee) === "observer" ? "observed" : null
     const name = methodName(callee)
     if (!name) return null
+    const [first] = call.arguments
+    if (
+      name === "then" &&
+      call.arguments.length === 1 &&
+      this.of(first) === "observer"
+    )
+      return "observed"
     const receiver = this.of(callee.object)
-    if (receiver === "factory" && ResultOrigin.#factories.has(name))
-      return "result"
-    if (receiver === "factory" && call.arguments.length >= 2) {
+    if (receiver !== "factory") return ResultOrigin.#transform(name, receiver)
+    return this.#staticCall(name, call)
+  }
+
+  #staticCall(name: string, call: ESTree.CallExpression): Origin {
+    if (ResultOrigin.#factories.has(name)) return "result"
+    if (call.arguments.length >= 2)
       return ResultOrigin.#transform(name, this.of(call.arguments[0]))
-    }
-    return ResultOrigin.#transform(name, receiver)
+    return ResultOrigin.#observations.has(name) ? "observer" : null
   }
 
   static #transform(name: string, receiver: Origin): Origin {

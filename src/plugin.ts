@@ -1,12 +1,28 @@
 import type { Plugin } from "@oxlint/plugins"
 import nameCallResult from "./rules/name-call-result.ts"
 import namedOptions from "./rules/named-options.ts"
+import {
+  noClassNameSelfReference,
+  noInlineObjectAssertion,
+  noPlaceholderArguments,
+} from "./rules/syntax.ts"
+import {
+  noInterpolatedLogMessage,
+  noManualErrorSerialization,
+  noRegexOnSerializedJson,
+} from "./rules/logging.ts"
 
 const plugin: Plugin = {
   meta: { name: "day-mon" },
   rules: {
     "name-call-result": nameCallResult,
     "named-options": namedOptions,
+    "no-class-name-self-reference": noClassNameSelfReference,
+    "no-inline-object-assertion": noInlineObjectAssertion,
+    "no-placeholder-arguments": noPlaceholderArguments,
+    "no-interpolated-log-message": noInterpolatedLogMessage,
+    "no-manual-error-serialization": noManualErrorSerialization,
+    "no-regex-on-serialized-json": noRegexOnSerializedJson,
     "no-catch": {
       create(context) {
         return {
@@ -14,7 +30,7 @@ const plugin: Plugin = {
             context.report({
               node,
               message:
-                "Handle expected failures at the boundary with a Result or a promise rejection handler.",
+                "Handle the failure at the boundary. Example: const order = await loadOrder().catch(handleFailure);",
             })
           },
         }
@@ -32,7 +48,7 @@ const plugin: Plugin = {
             context.report({
               node: callee,
               message:
-                "Use a named function instead of invoking this function expression immediately.",
+                "Call a named function instead of an IIFE. Example: function total() { return price + tax; } const amount = total();",
             })
           },
         }
