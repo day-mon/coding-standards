@@ -7,7 +7,7 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 1. Install from GitHub with Node 22.18+ on the 22.x line, or Node 24.11 or later. This package isn't published to npm.
 
    ```sh
-   npm install -DE --allow-git=root oxlint@1.81.0 oxlint-tsgolint@7.0.2001 'github:day-mon/coding-standards#v0.2.0'
+   npm install -DE --allow-git=root oxlint@1.99.0 tsrs@7.1.0 'github:day-mon/coding-standards#v0.3.0'
    ```
 
    npm 12 blocks Git dependencies by default. `--allow-git=root` permits direct Git dependencies for this command. Omit the flag on older npm versions.
@@ -44,13 +44,34 @@ Import any combination of these named exports. Add each one to `extends` once. N
 | `vitest` | Test and spec files and files in `__tests__`. Prefer `test`, `test.for` and `toStrictEqual`. Reject focused tests and conditional assertions. |
 | `react` | Hook usage, dependency arrays, JSX keys, duplicate props and direct state mutation. |
 | `betterResult` | Result handling, error propagation, callback failures and tagged error classes. |
-| `antiSlop` | 17 [anti-slop](https://github.com/dmmulroy/anti-slop) rules plus Oxlint's accumulating-spread check. Includes stricter policies on mocks, `typeof`, `unknown` and assertions. |
+| `cloudflare` | [Cloudflare's preset](https://github.com/cloudflare/oxlint-config) checks unsafe values, promises, type imports and code quality. It also reports TypeScript compiler errors. |
 | `landmines` | Five [Landmines](https://github.com/interfere-inc/landmines) checks for fixed sleeps, retries that mask flakes, test doubles, polling and unhandled MSW requests. |
 | `landminesStructure` | Landmines' test names and colocation rules. Skip this preset if you keep tests in a separate `tests/` tree. |
 
-For JavaScript alone, use `base` without `oxlint-tsgolint` or `--type-aware`. The [preset definitions](src/index.ts) list every explicit rule. Oxlint also enables its default correctness checks.
+For JavaScript alone, use `base` without `tsrs` or `--type-aware`. See [the preset definitions](src/index.ts) for the rules each preset enables.
 
-The `antiSlop` preset uses the compiled [MIT-licensed fork](https://github.com/aranlucas/oxlint-plugin-anti-slop) of the [upstream rules](https://github.com/dmmulroy/anti-slop/tree/13909c9e07590f5a85d93c62712259fe14a883f7). It does not include Effect. None of the other presets enable these third-party rules.
+## Switch from `antiSlop` to `cloudflare`
+
+Version 0.3.0 replaces the `antiSlop` export with `cloudflare`. It stays opt-in. Projects that use only `base` and `typescript` don't enable Cloudflare's rules.
+
+1. If you installed `oxlint-tsgolint` for v0.2.0, run `npm uninstall --allow-git=root oxlint-tsgolint`. Run the [install command above](#use-it-in-a-typescript-project) to upgrade Oxlint and install `tsrs`.
+2. Replace `antiSlop` in your imports and `extends`. Put `cloudflare` first so later presets can override it. Set `env` and `ignorePatterns` at the root because Oxlint doesn't inherit them through `extends`.
+
+   ```ts
+   import { defineConfig } from "oxlint"
+   import { base, cloudflare, typescript } from "@day-mon/oxlint-config"
+
+   export default defineConfig({
+     extends: [cloudflare, base, typescript],
+     env: cloudflare.env,
+     ignorePatterns: cloudflare.ignorePatterns,
+   })
+   ```
+
+3. Review any `anti-slop/*` overrides. Some checks now use `quality/*`, such as `quality/no-array-filter-map`. Others, like the ban on `typeof`, no longer apply.
+4. Run `npx oxlint --max-warnings 0 src`. Cloudflare enables type-aware linting and type checking automatically.
+
+This preset keeps Oxlint's default correctness warnings and skips Cloudflare's TypeScript test exemptions. Tests still reject explicit `any`, non-null assertions and thrown strings.
 
 ## What a diagnostic looks like
 

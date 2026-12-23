@@ -101,18 +101,26 @@ await test("combines all preset plugins in one consumer", () => {
   assert.deepEqual(
     lint(
       [
+        "cloudflare",
         "base",
         "typescript",
         "vitest",
         "react",
         "betterResult",
-        "antiSlop",
         "landmines",
         "landminesStructure",
       ],
       {
+        "src/env.d.ts": `declare namespace JSX {
+          interface Element { type: string }
+          interface IntrinsicElements { li: { children?: string } }
+        }
+        declare module "vitest" {
+          export const test: { only(title: string, run: () => void): void };
+          export function expect(value: unknown): { toStrictEqual(expected: unknown): void };
+        }`,
         "src/list.tsx":
-          "export const List = ({ids}) => ids.map(id => <li>{id}</li>);",
+          "export const List = ({ids}: {ids: Array<string>}) => ids.map(id => <li>{id}</li>);",
         "src/types.ts": "export type Value = any;",
         "src/now.js": "export const time = new Date().getTime();",
         "src/key.ts":
@@ -120,17 +128,26 @@ await test("combines all preset plugins in one consumer", () => {
         "src/result.ts": `import { Result } from "better-result"; export const x = Result.ok(42).unwrap();`,
         "src/list.test.ts": `import { test, expect } from "vitest";
       test.only("checks the list", () => expect([]).toStrictEqual([]));`,
-        "src/all.test.tsx": `export const render = (ids: any) => ids.map(id => <li>{id}</li>);`,
+        "src/all.test.tsx": `export type Value = any;
+          export const render = (ids: Array<string>) => ids.map(id => <li>{id}</li>);`,
+        "src/fake.test.js": `import {vi} from "vitest"; export const fake = vi.fn(() => 5);`,
+        "src/layout.spec.ts": `export const value = 1;`,
       },
     ),
     {
+      "src/env.d.ts": [],
       "src/list.tsx": ["react(jsx-key)"],
       "src/types.ts": ["typescript(no-explicit-any)"],
       "src/now.js": [],
       "src/key.ts": ["day-mon(name-call-result)"],
       "src/result.ts": ["day-mon-result(no-unwrap)"],
-      "src/list.test.ts": ["vitest(no-focused-tests)"],
+      "src/list.test.ts": [
+        "no-only-tests(no-only-tests)",
+        "vitest(no-focused-tests)",
+      ],
       "src/all.test.tsx": ["react(jsx-key)", "typescript(no-explicit-any)"],
+      "src/fake.test.js": ["landmines(no-test-doubles)"],
+      "src/layout.spec.ts": ["landmines(test-file-names)"],
     },
   )
 })

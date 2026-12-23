@@ -54,11 +54,14 @@ function consumer(config: Preset | Preset[] | ConsumerConfig) {
     )
   }
   const names = [preset].flat().join(", ")
+  const projectSettings = preset.includes("cloudflare")
+    ? "env: cloudflare.env, ignorePatterns: cloudflare.ignorePatterns,"
+    : ""
   writeFileSync(
     join(cwd, "oxlint.config.mts"),
     `
     import { ${names} } from "@day-mon/oxlint-config";
-    export default { extends: [${names}], overrides: ${JSON.stringify(overrides)} };
+    export default { extends: [${names}], ${projectSettings} overrides: ${JSON.stringify(overrides)} };
   `,
   )
   writeFileSync(
@@ -67,6 +70,7 @@ function consumer(config: Preset | Preset[] | ConsumerConfig) {
       compilerOptions: {
         target: "ES2023",
         module: "NodeNext",
+        jsx: "preserve",
         strict: true,
         noEmit: true,
       },
