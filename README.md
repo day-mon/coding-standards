@@ -7,7 +7,7 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 1. Install from GitHub with Node 22.18+ on the 22.x line, or Node 24.11 or later. This package isn't published to npm.
 
    ```sh
-   npm install -DE --allow-git=root oxlint@1.99.0 tsrs@7.1.0 'github:day-mon/coding-standards#v0.3.0'
+   npm install -DE --allow-git=root oxlint@1.99.0 tsrs@7.1.0 'github:day-mon/coding-standards#semver:*'
    ```
 
    npm 12 blocks Git dependencies by default. `--allow-git=root` permits direct Git dependencies for this command. Omit the flag on older npm versions.
@@ -31,7 +31,7 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 
    To lint the entire project, use `--ignore-pattern '**/node_modules/**' .` instead of `src`. This excludes installed dependencies even without a `.gitignore`.
 
-Commit `package.json`, your lockfile and the config. On npm 12, use `npm ci --allow-git=root` in CI. Review the lockfile's resolved commit when you change tags. You can also replace the tag with a full commit SHA.
+`#semver:*` selects the latest stable tag on a fresh install, including new major versions. Commit the lockfile to pin the resolved commit. On npm 12, use `npm ci --allow-git=root` in CI. To stay on one major version, use a range like `#semver:^1` instead.
 
 ## Pick presets
 
@@ -52,7 +52,7 @@ For JavaScript alone, use `base` without `tsrs` or `--type-aware`. See [the pres
 
 ## Switch from `antiSlop` to `cloudflare`
 
-Version 0.3.0 replaces the `antiSlop` export with `cloudflare`. It stays opt-in. Projects that use only `base` and `typescript` don't enable Cloudflare's rules.
+The `cloudflare` export replaces `antiSlop`. It stays opt-in. Projects that use only `base` and `typescript` don't enable Cloudflare's rules.
 
 1. If you installed `oxlint-tsgolint` for v0.2.0, run `npm uninstall --allow-git=root oxlint-tsgolint`. Run the [install command above](#use-it-in-a-typescript-project) to upgrade Oxlint and install `tsrs`.
 2. Replace `antiSlop` in your imports and `extends`. Put `cloudflare` first so later presets can override it. Set `env` and `ignorePatterns` at the root because Oxlint doesn't inherit them through `extends`.
@@ -144,11 +144,27 @@ These rules follow `better-result` imports, local `const` aliases and method cha
 
 ## Maintain the package
 
-1. Run `npm ci` in this repository.
+1. Run `npm ci` and `npm run hooks` in this repository. The commit hook checks [Conventional Commits](https://www.conventionalcommits.org/).
 2. Edit the TypeScript files under `src/`. Add passing and failing examples under `tests/`.
 3. Run `npm run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint.
 4. Commit the generated `dist/` files with the source changes. GitHub installs use the compiled JavaScript and type declarations without running a build.
+5. Use a conventional PR title and squash merge. The title becomes the commit subject on `main`.
 
 `npm run build` regenerates `dist/` without running the tests. Don't edit generated files directly.
 
-Keep project-specific file paths and exceptions in the consuming project's config. Tag a new version when the checks pass. Existing projects keep their previous rules until they update.
+Keep project-specific file paths and exceptions in the consuming project's config.
+
+## Releases
+
+Don't bump versions or create tags by hand. After checks pass on `main`, [semantic-release](https://github.com/semantic-release/semantic-release) reads the commits since the last tag and applies the largest change.
+
+| Commit or PR title | Release |
+| --- | --- |
+| `fix: handle optional property reads` or `perf: cache type lookups` | Patch |
+| `feat: add a logging rule` | Minor |
+| `feat!: remove a preset` | Major. A `BREAKING CHANGE:` footer on a commit also works. |
+| `docs: clarify setup` or `ci: update the workflow` | None |
+
+GitHub Actions updates `package.json` and `package-lock.json`, tags that commit and publishes the release notes on GitHub. It doesn't publish to npm. The release job uses the built-in `GITHUB_TOKEN`.
+
+Release tooling uses Node 26.13+ and has its own lockfile. To check changes to it, run `npm ci --prefix .github/release --ignore-scripts` and `npm run check:release` from the repository root.
