@@ -254,6 +254,29 @@ await test("rejects placeholder arguments before later positional arguments", ()
   ])
 })
 
+await test("distinguishes function invocation from an unrelated method called call", () => {
+  assert.deepEqual(
+    lint("base", {
+      "method.ts": `declare const api: {call(name: string | undefined, value: number): void};
+        api.call(undefined, 1);`,
+      "function.ts": `declare function task(value: number): void; task.call(undefined, 1);`,
+      "unrelated.ts": `import {Children} from "react";
+        Children.createElement("div", undefined, child);`,
+      "untyped.js": `export function run(callback) {
+        callback.call(undefined, 1);
+        callback.apply(undefined, [1]);
+        return callback.bind(undefined, 1);
+      }`,
+    }),
+    {
+      "method.ts": [PLACEHOLDER],
+      "function.ts": [],
+      "untyped.js": [],
+      "unrelated.ts": [PLACEHOLDER],
+    },
+  )
+})
+
 await test("allows trailing placeholders, real APIs and shadowed undefined", () => {
   assert.deepEqual(placeholderResults["src/args/allowances.ts"], [])
   assert.deepEqual(placeholderResults["src/args/locale.ts"], [])

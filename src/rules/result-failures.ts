@@ -1,6 +1,13 @@
 import type { ESTree, Rule } from "@oxlint/plugins"
-import { methodName, resolveValue } from "./binding.ts"
+import {
+  argumentAt,
+  definitionOf,
+  destructuredField,
+  methodName,
+  resolveValue,
+} from "./binding.ts"
 import { isResult, ResultOrigin } from "./result-origin.ts"
+import { TypeFacts } from "./type-facts.ts"
 
 function errorOwner(
   node: ESTree.Node | undefined,
@@ -15,7 +22,10 @@ export const noThrowResultError: Rule = {
     const origin = new ResultOrigin(context)
     return {
       ThrowStatement(node) {
-        const owner = errorOwner(resolveValue(context, node.argument))
+        const value = resolveValue(context, node.argument)
+        const field =
+          value.type === "Identifier" ? destructuredField(context, value) : null
+        const owner = field?.name === "error" ? field.object : errorOwner(value)
         if (!owner || !isResult(origin.of(owner))) return
         context.report({
           node,
@@ -41,14 +51,14 @@ function guardFor(
 function failedValue(
   test: ESTree.Expression,
   origin: ResultOrigin,
-): ESTree.Node | undefined {
+): ESTree.Expression | undefined {
   if (test.type !== "CallExpression" || test.callee.type !== "MemberExpression")
     return
   const method = methodName(test.callee)
   const receiver = test.callee.object
   if (method === "isErr" && isResult(origin.of(receiver))) return receiver
-  if (method === "isError" && origin.of(receiver) === "factory")
-    return test.arguments[0]
+  if (method !== "isError" || origin.of(receiver) !== "factory") return
+  return argumentAt(test, 0) ?? undefined
 }
 
 function forwardedError(
@@ -71,6 +81,17 @@ function forwardedError(
 export const noResultErrorForwarding: Rule = {
   create(context) {
     const origin = new ResultOrigin(context)
+    function sameBinding(
+      left: ESTree.Expression,
+      right: ESTree.Expression,
+    ): boolean {
+      if (left === right) return true
+      if (left.type !== "Identifier" || right.type !== "Identifier")
+        return false
+      const first = definitionOf(context, left)
+      const second = definitionOf(context, right)
+      return !!first && first.name === second?.name
+    }
     return {
       ReturnStatement(node) {
         const owner = forwardedError(node.argument, origin)
@@ -78,7 +99,10 @@ export const noResultErrorForwarding: Rule = {
         const guard = guardFor(node)
         if (!guard) return
         const value = failedValue(guard, origin)
-        if (value?.type !== "Identifier" || value.name !== owner.name) return
+        if (value?.type !== "Identifier") return
+        const guarded = resolveValue(context, value)
+        const forwarded = resolveValue(context, owner)
+        if (!sameBinding(guarded, forwarded)) return
         context.report({
           node,
           message: `Propagate the failure instead of rebuilding it. Example: if (${owner.name}.isErr()) return ${owner.name};`,
@@ -183,9 +207,8 @@ export const noThrowInResultCallback: Rule = {
           methodName(callee) !== "reject"
         )
           return
-        const { object } = callee
-        if (object.type !== "Identifier" || object.name !== "Promise") return
-        if (context.sourceCode.isGlobalReference(object)) check(node)
+        if (TypeFacts.methodOwner(context, node) === "PromiseConstructor")
+          check(node)
       },
     }
   },

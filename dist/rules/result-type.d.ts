@@ -1,6 +1,7 @@
-import type { Context, ESTree } from "@oxlint/plugins";
+import type { Type } from "ts-morph";
 export declare class ResultType {
     #private;
-    static matches(context: Context, expression: ESTree.Node): boolean;
-    static hasErrorMessage(context: Context, expression: ESTree.Expression): boolean;
+    static matches(type: Type): boolean;
+    static isFactory(type: Type): boolean;
+    static isTaggedError(type: Type): boolean;
 }

@@ -21,6 +21,7 @@ type Preset = keyof typeof presets
 interface ConsumerConfig {
   preset: Preset | Preset[]
   overrides?: OxlintConfig["overrides"]
+  tsconfigs?: Record<string, object>
 }
 
 interface Finding {
@@ -36,10 +37,13 @@ interface Report {
 }
 
 function consumer(config: Preset | Preset[] | ConsumerConfig) {
-  const { preset, overrides = [] } =
-    typeof config === "string" || Array.isArray(config)
-      ? { preset: config }
-      : config
+  const {
+    preset,
+    overrides = [],
+    tsconfigs,
+  } = typeof config === "string" || Array.isArray(config)
+    ? { preset: config }
+    : config
   const cwd = mkdtempSync(join(tmpdir(), "oxlint-presets-"))
   after(() => rmSync(cwd, { recursive: true, force: true }))
   const scope = join(cwd, "node_modules/@day-mon")
@@ -64,9 +68,8 @@ function consumer(config: Preset | Preset[] | ConsumerConfig) {
     export default { extends: [${names}], ${projectSettings} overrides: ${JSON.stringify(overrides)} };
   `,
   )
-  writeFileSync(
-    join(cwd, "tsconfig.json"),
-    JSON.stringify({
+  const projects = tsconfigs ?? {
+    "tsconfig.json": {
       compilerOptions: {
         target: "ES2023",
         module: "NodeNext",
@@ -74,8 +77,10 @@ function consumer(config: Preset | Preset[] | ConsumerConfig) {
         strict: true,
         noEmit: true,
       },
-    }),
-  )
+    },
+  }
+  for (const [file, project] of Object.entries(projects))
+    writeFileSync(join(cwd, file), JSON.stringify(project))
   return { cwd, preset }
 }
 

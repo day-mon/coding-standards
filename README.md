@@ -99,6 +99,8 @@ const labels = input.trim().split(".")
 
 Destructuring, method chains and Vitest matcher chains such as `expect(value).not.toBe(null)` are allowed. The rule checks for a binding, not the quality of its name.
 
+The logging rules recognize Pino types and the `log` and `logger` naming conventions. They check the value's type at the log call. A payload named `ApiError` doesn't count as an `Error` just because it has a `message` field.
+
 `day-mon/named-options` flags optional inputs and signatures with more than two parameters, including interface methods, function types and constructors. Use one destructured object. In TypeScript, name the options type when fields are optional, have defaults or number more than two. The rule skips inline callbacks, typed function variables, decorated signatures and methods on classes that extend or implement another type.
 
 If an external interface fixes the signature, exempt only its exact method in a file override:
@@ -128,7 +130,9 @@ export default defineConfig({
 
 ## Custom rules in `betterResult`
 
-These rules follow `better-result` imports, local `const` aliases and method chains. When syntax alone isn't enough, they use the nearest `tsconfig.json` and the TypeScript checker bundled with `ts-morph` to identify `Ok` and `Err` declarations, including return types from other files. The consuming project must be able to resolve `better-result`. Unresolved types and unrelated objects with an `unwrap` method don't establish Result identity.
+The rules use the TypeScript checker bundled with `ts-morph` to identify `better-result` declarations, including re-exports and return types from other files. They follow project references from the nearest `tsconfig.json`. The consuming project must be able to resolve `better-result`. An unrelated `unwrap` method or a pending `Promise<Result>` doesn't count as a Result.
+
+The error rules follow aliases and inheritance. They check the parsed comparison operator and distinguish standard `String` and `RegExp` methods from unrelated methods like `runner.exec(error.message)`.
 
 | Rule | Preferred pattern |
 | --- | --- |

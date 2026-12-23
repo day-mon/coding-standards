@@ -6,6 +6,75 @@ const INTERPOLATED = "day-mon(no-interpolated-log-message)"
 const MANUAL_ERROR = "day-mon(no-manual-error-serialization)"
 const SERIALIZED_JSON = "day-mon(no-regex-on-serialized-json)"
 
+await test("uses the error type at the log call instead of variable and class names", () => {
+  assert.deepEqual(
+    lint("base", {
+      "types.ts": `export type Failure = Error;
+        export interface ApiError { name: string; message: string }`,
+      "alias.ts": `import type {Failure} from "./types.js";
+        export function report(problem: Failure) { logger.error(problem.message); }`,
+      "payload.ts": `import type {ApiError} from "./types.js";
+        export function report(error: ApiError) { logger.info(error.message); }`,
+      "custom.ts": `class InputError { message = "ok" }
+        const error = new InputError(); logger.info(error.message);`,
+      "narrow.ts": `export function report(input: unknown) {
+        if (input instanceof Error) logger.error(input.stack);
+      }`,
+      "nested.ts": `export function report(event: {cause: {message: string}}) { logger.info(event.cause.message); }`,
+      "js.js": `const Base = TypeError; const problem = new Base("x"); logger.error(problem.message);`,
+      "inspect.ts": `export function report(err: Error, tool: {inspect(e: Error): string}) {
+        logger.info(tool.inspect(err));
+      }`,
+      "util.ts": `import {inspect as show} from "node:util";
+        export function report(failure: Error) { logger.warn(show(failure)); }`,
+      "destructured.ts": `export function report(problem: Error) {
+        const {message: detail} = problem; logger.warn(detail);
+      }`,
+      "direct-field.ts": `export function report(problem: Error) {
+        const detail = problem.message; logger.warn(detail);
+      }`,
+    }),
+    {
+      "types.ts": [],
+      "alias.ts": [MANUAL_ERROR],
+      "payload.ts": [],
+      "custom.ts": [],
+      "narrow.ts": [MANUAL_ERROR],
+      "nested.ts": [],
+      "js.js": [MANUAL_ERROR],
+      "inspect.ts": [],
+      "util.ts": [MANUAL_ERROR],
+      "destructured.ts": [MANUAL_ERROR],
+      "direct-field.ts": [MANUAL_ERROR],
+    },
+  )
+})
+
+await test("follows logger and assertion imports without matching shadowed helpers", () => {
+  assert.deepEqual(
+    lint("base", {
+      "logger.ts": `export function report(id: string) { const output = logger; output.warn("id: " + id); }`,
+      "expect.ts": `import {expect as verify} from "vitest"; verify(JSON.stringify(data)).toMatch(/ok/);`,
+      "assert.ts": `import check from "node:assert/strict"; check.match(JSON.stringify(data), /ok/);`,
+      "local-expect.ts": `export function run(expect) { expect(JSON.stringify(data)).toMatch(/ok/); }`,
+      "local-assert.ts": `export function run(assert) { assert.match(JSON.stringify(data), /ok/); }`,
+      "regexp.ts": `export function run(pattern: RegExp) { return pattern.test(JSON.stringify(data)); }`,
+      "custom.ts": `export function run(pattern: {test(text: string): boolean}) {
+        return pattern.test(JSON.stringify(data));
+      }`,
+    }),
+    {
+      "logger.ts": [INTERPOLATED],
+      "expect.ts": [SERIALIZED_JSON],
+      "assert.ts": [SERIALIZED_JSON],
+      "local-expect.ts": [],
+      "local-assert.ts": [],
+      "regexp.ts": [SERIALIZED_JSON],
+      "custom.ts": [],
+    },
+  )
+})
+
 await test("reports interpolated and concatenated messages on structured loggers", () => {
   assert.deepEqual(
     lint("base", {

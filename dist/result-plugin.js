@@ -1,5 +1,6 @@
-import { methodName } from "./rules/binding.js";
+import { argumentAt, methodName } from "./rules/binding.js";
 import { isResult, ResultOrigin } from "./rules/result-origin.js";
+import { TypeFacts } from "./rules/type-facts.js";
 import { noErrorMessageMatching, noErrorSubclass, taggedErrorPlacement, } from "./rules/errors.js";
 import { noResultErrorForwarding, noThrowInResultCallback, noThrowResultError, } from "./rules/result-failures.js";
 const noUnwrap = {
@@ -68,13 +69,11 @@ const noTruthyResult = {
                 if (node.operator === "!")
                     check(node.argument);
             },
-            CallExpression({ callee, arguments: args }) {
-                if (callee.type !== "Identifier" || callee.name !== "Boolean")
+            CallExpression(call) {
+                const value = argumentAt(call, 0);
+                if (!value || call.arguments.length !== 1)
                     return;
-                const [value] = args;
-                if (!value || value.type === "SpreadElement")
-                    return;
-                if (context.sourceCode.isGlobalReference(callee))
+                if (TypeFacts.methodOwner(context, call) === "BooleanConstructor")
                     check(value);
             },
             LogicalExpression(node) {

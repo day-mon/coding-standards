@@ -1,5 +1,10 @@
 import type { Context, ESTree, Rule } from "@oxlint/plugins"
-import { declarationOf, importedName, isTransparentWrapper } from "./binding.ts"
+import {
+  declarationOf,
+  importedName,
+  isTransparentWrapper,
+  resolveValue,
+} from "./binding.ts"
 
 interface ParentLink {
   current: ESTree.Node
@@ -140,10 +145,10 @@ function isVitestChain(
   node: ESTree.MemberExpression,
 ): boolean {
   const { object } = node
-  if (object.type !== "CallExpression" || object.callee.type !== "Identifier")
-    return false
-  if (!leadsToMatcher(node)) return false
-  const binding = declarationOf(context, object.callee)
+  if (object.type !== "CallExpression" || !leadsToMatcher(node)) return false
+  const callee = resolveValue(context, object.callee)
+  if (callee.type !== "Identifier") return false
+  const binding = declarationOf(context, callee)
   return importedName(binding, "vitest") === "expect"
 }
 

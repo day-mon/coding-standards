@@ -87,11 +87,13 @@ await test("allows Vitest matcher chains without exempting unrelated property re
         await expect(Promise.reject(new Error("invalid"))).rejects.toThrow("invalid")
       })`,
       "other.js": "export const check = expect => expect(1).not.toBe(2);",
+      "alias.js": `import {expect} from "vitest"; const verify = expect; verify(true).not.toBe(false);`,
       "property.js": `import {expect} from "vitest"; export const prop = expect(2).not;`,
     }),
     {
       "src/check.test.ts": [],
       "other.js": read,
+      "alias.js": [],
       "property.js": read,
     },
   )

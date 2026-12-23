@@ -1,4 +1,4 @@
-import { declarationOf, importedName, isTransparentWrapper } from "./binding.js";
+import { declarationOf, importedName, isTransparentWrapper, resolveValue, } from "./binding.js";
 function unwrapCallResult(expression) {
     let current = expression;
     while (true) {
@@ -103,11 +103,12 @@ function leadsToMatcher(node) {
 }
 function isVitestChain(context, node) {
     const { object } = node;
-    if (object.type !== "CallExpression" || object.callee.type !== "Identifier")
+    if (object.type !== "CallExpression" || !leadsToMatcher(node))
         return false;
-    if (!leadsToMatcher(node))
+    const callee = resolveValue(context, object.callee);
+    if (callee.type !== "Identifier")
         return false;
-    const binding = declarationOf(context, object.callee);
+    const binding = declarationOf(context, callee);
     return importedName(binding, "vitest") === "expect";
 }
 const nameCallResult = {
