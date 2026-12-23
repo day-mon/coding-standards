@@ -144,13 +144,13 @@ These rules follow `better-result` imports, local `const` aliases and method cha
 
 ## Maintain the package
 
-1. Run `npm ci` and `npm run hooks` in this repository. The commit hook checks [Conventional Commits](https://www.conventionalcommits.org/).
+1. Install the Bun version in `package.json`. Run `bun ci --ignore-scripts` and `bun run hooks` in this repository. The commit hook checks [Conventional Commits](https://www.conventionalcommits.org/).
 2. Edit the TypeScript files under `src/`. Add passing and failing examples under `tests/`.
-3. Run `npm run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint.
+3. Run `bun run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint. CI runs the tests on Node 22 and 26.
 4. Commit the generated `dist/` files with the source changes. GitHub installs use the compiled JavaScript and type declarations without running a build.
 5. Use a conventional PR title and squash merge. The title becomes the commit subject on `main`.
 
-`npm run build` regenerates `dist/` without running the tests. Don't edit generated files directly.
+`bun run build` regenerates `dist/` without running the tests. Don't edit generated files directly.
 
 Keep project-specific file paths and exceptions in the consuming project's config.
 
@@ -165,6 +165,6 @@ Don't bump versions or create tags by hand. After checks pass on `main`, [semant
 | `feat!: remove a preset` | Major. A `BREAKING CHANGE:` footer on a commit also works. |
 | `docs: clarify setup` or `ci: update the workflow` | None |
 
-GitHub Actions updates `package.json` and `package-lock.json`, tags that commit and publishes the release notes on GitHub. It doesn't publish to npm. The release job uses the built-in `GITHUB_TOKEN`.
+GitHub Actions uses Bun to update `package.json`. The root package version isn't stored in `bun.lock`. Semantic-release tags the version commit and publishes the release notes on GitHub using the built-in `GITHUB_TOKEN`. It doesn't publish to npm.
 
-Release tooling uses Node 26.13+ and has its own lockfile. To check changes to it, run `npm ci --prefix .github/release --ignore-scripts` and `npm run check:release` from the repository root.
+Release tooling uses Node 26.13+ and has its own `bun.lock`. To check changes to it, run `bun ci --cwd .github/release --ignore-scripts` and `bun run check:release` from the repository root.

@@ -2,6 +2,7 @@
   "name": "@day-mon/oxlint-config",
   "version": "0.2.0",
   "private": true,
+  "packageManager": "bun@1.4.5",
   "description": "Composable Oxlint presets for JavaScript, TypeScript, Vitest, React and better-result.",
   "type": "module",
   "repository": {
@@ -30,11 +31,11 @@
     "build": "tsc -p tsconfig.build.json",
     "hooks": "simple-git-hooks",
     "commitlint": "commitlint",
-    "test": "npm run build && node --test tests/*.test.ts",
+    "test": "bun run build && node --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --max-warnings 0 src tests oxlint.config.ts",
     "check:release": "tsc -p .github/release && oxlint --type-aware --max-warnings 0 .github/release/run.ts",
-    "check": "npm test && npm run typecheck && npm run lint"
+    "check": "bun run test && bun run typecheck && bun run lint"
   },
   "commitlint": {
     "extends": ["@commitlint/config-conventional"],
