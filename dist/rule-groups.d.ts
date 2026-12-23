@@ -1,0 +1,11 @@
+import type { OxlintConfig, RuleCategories } from "oxlint";
+type Rules = NonNullable<OxlintConfig["rules"]>;
+type RuleGroups = Partial<Record<keyof RuleCategories, Rules>>;
+export declare const base: RuleGroups;
+export declare const typescript: RuleGroups;
+export declare const vitest: RuleGroups;
+export declare const react: RuleGroups;
+export declare const betterResult: RuleGroups;
+export declare const landmines: RuleGroups;
+export declare const landminesStructure: RuleGroups;
+export {};

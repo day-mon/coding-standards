@@ -14,7 +14,7 @@ import type * as presets from "@day-mon/oxlint-config"
 import type { OxlintConfig } from "oxlint"
 
 const root = resolve(import.meta.dirname, "..")
-const cli = join(root, "node_modules/oxlint/bin/oxlint")
+export const OXLINT_CLI = join(root, "node_modules/oxlint/bin/oxlint")
 
 type Preset = keyof typeof presets
 
@@ -95,7 +95,7 @@ export function diagnostics(
     writeFileSync(file, source)
   }
   const paths = Object.keys(files)
-  const args = [cli, "--format=json", "--threads=1", ...paths]
+  const args = [OXLINT_CLI, "--format=json", "--threads=1", ...paths]
   if (preset.includes("typescript")) args.push("--type-aware")
   const bin = join(root, "node_modules/.bin")
   const run = spawnSync(process.execPath, args, {

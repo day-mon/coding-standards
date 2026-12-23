@@ -48,7 +48,23 @@ Import any combination of these named exports. Add each one to `extends` once. N
 | `landmines` | Five [Landmines](https://github.com/interfere-inc/landmines) checks for fixed sleeps, retries that mask flakes, test doubles, polling and unhandled MSW requests. |
 | `landminesStructure` | Landmines' test names and colocation rules. Skip this preset if you keep tests in a separate `tests/` tree. |
 
-For JavaScript alone, use `base` without `tsrs` or `--type-aware`. See [the preset definitions](src/index.ts) for the rules each preset enables.
+For JavaScript alone, use `base` without `tsrs` or `--type-aware`.
+
+## Rule categories
+
+Choose [presets](src/index.ts) in `extends`. Use [the rule groups](src/rule-groups.ts) to find a rule within a preset. Categories describe why a rule exists. They aren't extra presets and don't set severity.
+
+| Category | What it means | Example |
+| --- | --- | --- |
+| `correctness` | Definite mistakes or code that has no effect | `typescript/no-floating-promises` |
+| `suspicious` | Likely mistakes, such as hiding a failure | `day-mon-result/no-silent-fallback` |
+| `pedantic` | Stricter checks that can flag valid code | `max-depth` |
+| `perf` | Avoidable work, such as copying an array on every iteration | `oxc/no-accumulating-spread` |
+| `style` | Inconsistent ways to express the same idea | `day-mon/name-call-result` |
+| `restriction` | Language features or APIs the project disallows | `day-mon/no-catch` |
+| `nursery` | New rules still under development | `no-useless-assignment` |
+
+The groups follow Oxlint's built-in categories and Landmines' published lists. We use the same labels for our custom rules. The `perf` and `nursery` examples come from the opt-in `cloudflare` preset, not `base`.
 
 ## Switch from `antiSlop` to `cloudflare`
 
@@ -83,7 +99,33 @@ day-mon(name-call-result): Name the result before reading a property. Example: c
 
 Examples illustrate the pattern. Adapt the names and return values to your code. Oxlint and third-party plugins supply their own messages.
 
-## Custom rules in `base`
+## Custom rules by category
+
+`base` enables `day-mon/*`. `betterResult` enables `day-mon-result/*`. To override one rule, use its full ID, not the category.
+
+| Category | Rule | Preferred pattern |
+| --- | --- | --- |
+| `correctness` | `day-mon-result/no-throw-in-result-callback` | Capture throwing operations with `Result.try` or `Result.tryPromise` inside an inline callback. |
+| `correctness` | `day-mon-result/no-truthy-result` | Check `isOk()` or `isErr()` instead of testing the object. |
+| `suspicious` | `day-mon/no-manual-error-serialization` | Pass the error intact: `logger.error({ err }, "read failed")`. |
+| `suspicious` | `day-mon/no-regex-on-serialized-json` | Check a field directly: `expect(order.status).toBe("paid")`. |
+| `suspicious` | `day-mon-result/no-error-message-matching` | Branch on a tag or typed field, not the error message. |
+| `suspicious` | `day-mon-result/no-silent-fallback` | Observe the failure with `tapError` before `unwrapOr`. |
+| `pedantic` | `day-mon/no-placeholder-arguments` | Use `loadOrders({ limit: 10 })` instead of skipping a positional argument with `undefined` or `{}`. |
+| `pedantic` | `day-mon-result/no-result-error-forwarding` | Return the existing failure instead of rebuilding it with `Result.err`. In `Result.gen`, propagate it with `yield*`. |
+| `style` | `day-mon/name-call-result` | Name the result: `const order = loadOrder(); return order.id;` |
+| `style` | `day-mon/named-options` | Use one destructured object: `function load({ id, limit }: LoadOptions) { return fetchOrders(id, limit) }` |
+| `style` | `day-mon/no-class-name-self-reference` | Use `this.parse(text)` inside a static method. Use the class name from instance methods. |
+| `style` | `day-mon/no-interpolated-log-message` | Keep the message stable: `logger.info({ userId }, "user loaded")`. |
+| `style` | `day-mon-result/tagged-error-placement` | Put one tagged error in each file. For example, put `OrderMissingError` in `errors/order-missing.error.ts`. |
+| `restriction` | `day-mon/no-catch` | Handle expected failures at the boundary, for example `await load().catch(handleFailure)`. `try` with `finally` is allowed. |
+| `restriction` | `day-mon/no-iife` | Declare a named function and call it separately. |
+| `restriction` | `day-mon/no-inline-object-assertion` | Validate untrusted data with `UserSchema.parse(input)` rather than asserting an inline type, including one inside a generic. |
+| `restriction` | `day-mon-result/no-error-subclass` | Define a `TaggedError` instead of extending a built-in `Error` class. |
+| `restriction` | `day-mon-result/no-throw-result-error` | Return the failed Result instead of throwing its error. |
+| `restriction` | `day-mon-result/no-unwrap` | Return the Result or handle both cases with `match`. |
+
+### Custom rules in `base`
 
 `day-mon/name-call-result` requires a binding before you read a property or index from a call, constructor or tagged template. It checks optional and awaited expressions too.
 
@@ -117,39 +159,16 @@ export default defineConfig({
 })
 ```
 
-| Rule | Preferred pattern |
-| --- | --- |
-| `day-mon/no-placeholder-arguments` | Use `loadOrders({ limit: 10 })` instead of skipping a positional argument with `undefined` or `{}`. |
-| `day-mon/no-inline-object-assertion` | Validate untrusted data with `UserSchema.parse(input)` rather than asserting an inline type, including one inside a generic. |
-| `day-mon/no-class-name-self-reference` | Use `this.parse(text)` inside a static method. Use the class name from instance methods. |
-| `day-mon/no-interpolated-log-message` | Keep the message stable: `logger.info({ userId }, "user loaded")`. |
-| `day-mon/no-manual-error-serialization` | Pass the error intact: `logger.error({ err }, "read failed")`. |
-| `day-mon/no-regex-on-serialized-json` | Check a field directly: `expect(order.status).toBe("paid")`. |
-| `day-mon/no-catch` | Handle expected failures at the boundary, for example `await load().catch(handleFailure)`. `try` with `finally` is allowed. |
-| `day-mon/no-iife` | Declare a named function and call it separately. |
-
-## Custom rules in `betterResult`
+### Custom rules in `betterResult`
 
 The rules use the TypeScript checker bundled with `ts-morph` to identify `better-result` declarations, including re-exports and return types from other files. They follow project references from the nearest `tsconfig.json`. The consuming project must be able to resolve `better-result`. An unrelated `unwrap` method or a pending `Promise<Result>` doesn't count as a Result.
 
 The error rules follow aliases and inheritance. They check the parsed comparison operator and distinguish standard `String` and `RegExp` methods from unrelated methods like `runner.exec(error.message)`.
 
-| Rule | Preferred pattern |
-| --- | --- |
-| `day-mon-result/no-unwrap` | Return the Result or handle both cases with `match`. |
-| `day-mon-result/no-silent-fallback` | Observe the failure with `tapError` before `unwrapOr`. |
-| `day-mon-result/no-truthy-result` | Check `isOk()` or `isErr()` instead of testing the object. |
-| `day-mon-result/no-throw-result-error` | Return the failed Result instead of throwing its error. |
-| `day-mon-result/no-result-error-forwarding` | Return the existing failure instead of rebuilding it with `Result.err`. In `Result.gen`, propagate it with `yield*`. |
-| `day-mon-result/no-throw-in-result-callback` | Capture throwing operations with `Result.try` or `Result.tryPromise` inside an inline callback. |
-| `day-mon-result/no-error-message-matching` | Branch on a tag or typed field, not the error message. |
-| `day-mon-result/no-error-subclass` | Define a `TaggedError` instead of extending a built-in `Error` class. |
-| `day-mon-result/tagged-error-placement` | Put one tagged error in each file. For example, put `OrderMissingError` in `errors/order-missing.error.ts`. |
-
 ## Maintain the package
 
 1. Install the Bun version in `package.json`. Run `bun ci --ignore-scripts` and `bun run hooks` in this repository. The commit hook checks [Conventional Commits](https://www.conventionalcommits.org/).
-2. Edit the TypeScript files under `src/`. Add passing and failing examples under `tests/`.
+2. Edit the TypeScript files under `src/`. Put each selected rule in one category per preset in `src/rule-groups.ts`. Use `bun run oxlint --rules --format=json` to look up built-in categories. Add passing and failing examples under `tests/`.
 3. Run `bun --bun run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint. CI also tests the committed `dist/` on Node 22 and 26 for compatibility.
 4. Commit the generated `dist/` files with the source changes. GitHub installs use the compiled JavaScript and type declarations without running a build.
 5. Use a conventional PR title and squash merge. The title becomes the commit subject on `main`.
