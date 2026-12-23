@@ -31,7 +31,7 @@
     "build": "tsc -p tsconfig.build.json",
     "hooks": "simple-git-hooks",
     "commitlint": "commitlint",
-    "test": "bun run build && node --test tests/*.test.ts",
+    "test": "bun run build && bun test ./tests",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --type-aware --max-warnings 0 src tests oxlint.config.ts",
     "check:release": "tsc -p .github/release && oxlint --type-aware --max-warnings 0 .github/release/run.ts",

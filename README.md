@@ -146,7 +146,7 @@ These rules follow `better-result` imports, local `const` aliases and method cha
 
 1. Install the Bun version in `package.json`. Run `bun ci --ignore-scripts` and `bun run hooks` in this repository. The commit hook checks [Conventional Commits](https://www.conventionalcommits.org/).
 2. Edit the TypeScript files under `src/`. Add passing and failing examples under `tests/`.
-3. Run `bun run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint. CI runs the tests on Node 22 and 26.
+3. Run `bun --bun run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint. CI also tests the committed `dist/` on Node 22 and 26 for compatibility.
 4. Commit the generated `dist/` files with the source changes. GitHub installs use the compiled JavaScript and type declarations without running a build.
 5. Use a conventional PR title and squash merge. The title becomes the commit subject on `main`.
 
@@ -167,4 +167,4 @@ Don't bump versions or create tags by hand. After checks pass on `main`, [semant
 
 GitHub Actions uses Bun to update `package.json`. The root package version isn't stored in `bun.lock`. Semantic-release tags the version commit and publishes the release notes on GitHub using the built-in `GITHUB_TOKEN`. It doesn't publish to npm.
 
-Release tooling uses Node 26.13+ and has its own `bun.lock`. To check changes to it, run `bun ci --cwd .github/release --ignore-scripts` and `bun run check:release` from the repository root.
+The release job runs on Bun and has its own `bun.lock`. To check changes to it, run `bun ci --cwd .github/release --ignore-scripts` and `bun --bun run check:release` from the repository root.
