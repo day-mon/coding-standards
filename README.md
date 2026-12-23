@@ -23,11 +23,13 @@ Share Oxlint rules across projects without copying configuration files. Each pro
    })
    ```
 
-3. Run Oxlint from the directory that contains your `tsconfig.json`.
+3. Run Oxlint from the project root. Replace `src` with your source and test directories, for example `src tests`.
 
    ```sh
-   npx oxlint --type-aware --max-warnings 0 .
+   npx oxlint --type-aware --max-warnings 0 src
    ```
+
+   To lint the entire project, use `--ignore-pattern '**/node_modules/**' .` instead of `src`. This excludes installed dependencies even without a `.gitignore`.
 
 Commit `package.json`, your lockfile and the config. On npm 12, use `npm ci --allow-git=root` in CI. Review the lockfile's resolved commit when you change tags. You can also replace the tag with a full commit SHA.
 
