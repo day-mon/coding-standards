@@ -1,0 +1,39 @@
+{
+  "name": "@day-mon/oxlint-config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Composable Oxlint presets for JavaScript, TypeScript, Vitest, React and better-result.",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/day-mon/coding-standards.git"
+  },
+  "files": ["src"],
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./plugin": "./src/plugin.js",
+    "./result-plugin": "./src/result-plugin.js"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --max-warnings 0 src tests",
+    "check": "npm run typecheck && npm run lint && npm test"
+  },
+  "peerDependencies": {
+    "oxlint": ">=1.81.0 <2"
+  },
+  "devDependencies": {
+    "@oxlint/plugins": "1.81.0",
+    "@types/node": "22.20.8",
+    "oxlint": "1.81.0",
+    "oxlint-tsgolint": "7.0.2001",
+    "typescript": "7.0.2"
+  }
+}
