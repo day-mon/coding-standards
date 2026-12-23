@@ -8,12 +8,22 @@ import {
   unwrap as unwrapExpression,
 } from "./binding.ts"
 
-const LOG_METHODS = new Set("trace debug info warn error fatal log".split(" "))
+const LOG_METHODS = new Set([
+  "trace",
+  "debug",
+  "info",
+  "warn",
+  "error",
+  "fatal",
+  "log",
+])
 const LOG_RECEIVER_NAMES = new Set(["log", "logger"])
 const ERROR_NAMES = new Set(["err", "error", "exception", "cause"])
-const BOUNDARY_TYPES = new Set(
-  "FunctionDeclaration FunctionExpression ArrowFunctionExpression".split(" "),
-)
+const BOUNDARY_TYPES = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+])
 const REGEX_OBJECT_METHODS = new Set(["test", "exec"])
 const STRING_REGEX_METHODS = new Set(["match", "matchAll", "search"])
 const INTERPOLATED_MESSAGE =

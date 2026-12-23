@@ -9,17 +9,36 @@ import {
 import { isResult, ResultOrigin } from "./result-origin.ts"
 import { ResultType } from "./result-type.ts"
 
-const BUILT_IN_ERRORS = new Set(
-  "Error EvalError RangeError ReferenceError SyntaxError TypeError URIError AggregateError".split(
-    " ",
-  ),
-)
-const MATCHING_METHODS = new Set(
-  "includes startsWith endsWith indexOf lastIndexOf match matchAll search".split(
-    " ",
-  ),
-)
-const COMPARISON_OPERATORS = new Set("== != === !== < <= > >=".split(" "))
+const BUILT_IN_ERRORS = new Set([
+  "Error",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+  "AggregateError",
+])
+const MATCHING_METHODS = new Set([
+  "includes",
+  "startsWith",
+  "endsWith",
+  "indexOf",
+  "lastIndexOf",
+  "match",
+  "matchAll",
+  "search",
+])
+const COMPARISON_OPERATORS = new Set([
+  "==",
+  "!=",
+  "===",
+  "!==",
+  "<",
+  "<=",
+  ">",
+  ">=",
+])
 const ERROR_SUFFIX = "Error"
 const ERROR_FILE_SUFFIX = ".error.ts"
 
