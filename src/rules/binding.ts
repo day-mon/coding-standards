@@ -1,11 +1,23 @@
 import type { Context, Definition, ESTree, Scope } from "@oxlint/plugins"
 
-export function methodName(member: ESTree.MemberExpression): string | null {
-  const { property, computed } = member
+function staticName(property: ESTree.Node, computed: boolean): string | null {
   if (!computed && property.type === "Identifier") return property.name
   if (property.type === "Literal" && typeof property.value === "string")
     return property.value
   return null
+}
+
+export function methodName(member: ESTree.MemberExpression): string | null {
+  return staticName(member.property, member.computed)
+}
+
+export function argumentAt(
+  call: ESTree.CallExpression,
+  index: number,
+): ESTree.Expression | null {
+  const argument = call.arguments[index]
+  if (!argument || argument.type === "SpreadElement") return null
+  return argument
 }
 
 export function isTransparentWrapper(node: ESTree.Node) {
@@ -46,14 +58,44 @@ export function declarationOf(
   return definition?.node
 }
 
+function constDeclaration(
+  declaration: ESTree.Node | undefined,
+): ESTree.VariableDeclarator | null {
+  if (declaration?.type !== "VariableDeclarator") return null
+  const { parent } = declaration
+  if (parent.type !== "VariableDeclaration" || parent.kind !== "const")
+    return null
+  return declaration
+}
+
 export function constInitializer(
   declaration: ESTree.Node | undefined,
 ): ESTree.Expression | null {
-  if (declaration?.type !== "VariableDeclarator") return null
-  const { parent, id, init } = declaration
-  if (parent.type !== "VariableDeclaration" || parent.kind !== "const")
-    return null
-  return id.type === "Identifier" ? init : null
+  const variable = constDeclaration(declaration)
+  return variable?.id.type === "Identifier" ? variable.init : null
+}
+
+function bindingKey(
+  pattern: ESTree.ObjectPattern,
+  definition: Definition,
+): string | null {
+  for (const field of pattern.properties) {
+    if (field.type !== "Property" || field.value !== definition.name) continue
+    return staticName(field.key, field.computed)
+  }
+  return null
+}
+
+export function destructuredField(
+  context: Context,
+  reference: ESTree.Node,
+): { name: string; object: ESTree.Expression } | null {
+  const definition = definitionOf(context, reference)
+  if (!definition) return null
+  const declaration = constDeclaration(definition.node)
+  if (!declaration?.init || declaration.id.type !== "ObjectPattern") return null
+  const name = bindingKey(declaration.id, definition)
+  return name === null ? null : { name, object: declaration.init }
 }
 
 export function resolveValue(
@@ -81,10 +123,7 @@ export function importedName(
   )
     return null
   if (binding.type === "ImportNamespaceSpecifier") return "*"
-  if (
-    binding.type !== "ImportSpecifier" ||
-    binding.imported.type !== "Identifier"
-  )
-    return null
-  return binding.imported.name
+  if (binding.type === "ImportDefaultSpecifier") return "default"
+  if (binding.type !== "ImportSpecifier") return null
+  return staticName(binding.imported, false)
 }

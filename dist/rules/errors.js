@@ -1,26 +1,28 @@
-import { constInitializer, declarationOf, importedName, methodName, unwrap, } from "./binding.js";
-import { isResult, ResultOrigin } from "./result-origin.js";
+import { argumentAt, declarationOf, destructuredField, importedName, methodName, resolveValue, unwrap, } from "./binding.js";
 import { ResultType } from "./result-type.js";
-const BUILT_IN_ERRORS = new Set("Error EvalError RangeError ReferenceError SyntaxError TypeError URIError AggregateError".split(" "));
-const MATCHING_METHODS = new Set("includes startsWith endsWith indexOf lastIndexOf match matchAll search".split(" "));
-const COMPARISON_OPERATORS = new Set("== != === !== < <= > >=".split(" "));
+import { TypeFacts } from "./type-facts.js";
+const MATCHING_METHODS = new Set([
+    "includes",
+    "startsWith",
+    "endsWith",
+    "indexOf",
+    "lastIndexOf",
+    "match",
+    "matchAll",
+    "search",
+]);
+const COMPARISON_OPERATORS = new Set([
+    "==",
+    "!=",
+    "===",
+    "!==",
+    "<",
+    "<=",
+    ">",
+    ">=",
+]);
 const ERROR_SUFFIX = "Error";
 const ERROR_FILE_SUFFIX = ".error.ts";
-function isBuiltInErrorConstructor(context, expression) {
-    const node = unwrap(expression);
-    if (node.type === "Identifier")
-        return (BUILT_IN_ERRORS.has(node.name) &&
-            context.sourceCode.isGlobalReference(node));
-    if (node.type !== "MemberExpression")
-        return false;
-    const property = methodName(node);
-    if (!property || !BUILT_IN_ERRORS.has(property))
-        return false;
-    const object = unwrap(node.object);
-    return (object.type === "Identifier" &&
-        object.name === "globalThis" &&
-        context.sourceCode.isGlobalReference(object));
-}
 function isBetterResultTaggedError(context, expression) {
     const node = unwrap(expression);
     if (node.type === "Identifier")
@@ -32,10 +34,8 @@ function isBetterResultTaggedError(context, expression) {
     return (object.type === "Identifier" &&
         importedName(declarationOf(context, object), "better-result") === "*");
 }
-function isTaggedErrorClass(context, node) {
-    if (!node.superClass)
-        return false;
-    const heritage = unwrap(node.superClass);
+function usesTaggedError(context, expression) {
+    const heritage = unwrap(expression);
     if (heritage.type !== "CallExpression")
         return false;
     if (isBetterResultTaggedError(context, heritage.callee))
@@ -44,6 +44,22 @@ function isTaggedErrorClass(context, node) {
         heritage.callee.type !== "CallExpression")
         return false;
     return isBetterResultTaggedError(context, heritage.callee.callee);
+}
+function errorBase(context, node) {
+    if (!node.superClass)
+        return null;
+    if (usesTaggedError(context, node.superClass))
+        return "tagged";
+    const constructor = TypeFacts.at(context, node.superClass);
+    const signatures = constructor?.getConstructSignatures();
+    if (!signatures?.length)
+        return null;
+    const instances = signatures.map((signature) => signature.getReturnType());
+    if (instances.every((instance) => ResultType.isTaggedError(instance)))
+        return "tagged";
+    return instances.every((instance) => TypeFacts.isBuiltIn(instance, "Error"))
+        ? "plain"
+        : null;
 }
 function kebabCase(name) {
     return name
@@ -67,15 +83,8 @@ function derivedMessageSource(node) {
         return null;
     return node.callee.object;
 }
-function firstArgument(args) {
-    const [first] = args;
-    if (!first || first.type === "SpreadElement")
-        return null;
-    return first;
-}
 export const noErrorMessageMatching = {
     create(context) {
-        const origin = new ResultOrigin(context);
         const reported = new Set();
         function report(node) {
             if (reported.has(node))
@@ -86,55 +95,45 @@ export const noErrorMessageMatching = {
                 message: "Branch on the error type, not its message. Example: if (MissingError.is(err)) return null;",
             });
         }
-        function isError(expression) {
-            const node = unwrap(expression);
-            const binding = node.type === "Identifier" ? declarationOf(context, node) : null;
-            if (binding?.type === "CatchClause")
-                return true;
-            if (node.type === "MemberExpression" &&
-                methodName(node) === "error" &&
-                isResult(origin.of(node.object)))
-                return true;
-            return ResultType.hasErrorMessage(context, expression);
-        }
         function isErrorMessage(expression) {
             const seen = new Set();
-            let node = expression;
+            let node = resolveValue(context, expression);
             while (!seen.has(node)) {
                 seen.add(node);
-                node = unwrap(node);
+                if (node.type === "Identifier")
+                    return isDestructuredMessage(node);
                 if (node.type === "MemberExpression" && methodName(node) === "message")
-                    return isError(node.object);
-                if (node.type === "MemberExpression") {
-                    node = node.object;
-                    continue;
-                }
-                if (node.type === "Identifier") {
-                    node = constInitializer(declarationOf(context, node)) ?? node;
-                    continue;
-                }
-                const source = derivedMessageSource(node);
+                    return TypeFacts.isError(context, node.object);
+                const source = node.type === "MemberExpression"
+                    ? node.object
+                    : derivedMessageSource(node);
                 if (!source)
                     return false;
-                node = source;
+                node = resolveValue(context, source);
             }
             return false;
         }
-        function isMatchingCall(expression) {
-            const node = unwrap(expression);
-            if (node.type !== "CallExpression" ||
-                node.callee.type !== "MemberExpression")
+        function isDestructuredMessage(node) {
+            const field = destructuredField(context, node);
+            return (field?.name === "message" && TypeFacts.isError(context, field.object));
+        }
+        function isRegexMatch(node) {
+            const argument = argumentAt(node, 0);
+            return (!!argument &&
+                isErrorMessage(argument) &&
+                TypeFacts.methodOwner(context, node) === "RegExp");
+        }
+        function isMatchingCall(node) {
+            if (node.callee.type !== "MemberExpression")
                 return false;
             const method = methodName(node.callee);
             if (!method)
                 return false;
-            if (method === "test" || method === "exec") {
-                const argument = firstArgument(node.arguments);
-                if (!argument)
-                    return false;
-                return isErrorMessage(argument);
-            }
-            return MATCHING_METHODS.has(method) && isErrorMessage(node.callee.object);
+            if (method === "test" || method === "exec")
+                return isRegexMatch(node);
+            return (MATCHING_METHODS.has(method) &&
+                isErrorMessage(node.callee.object) &&
+                TypeFacts.methodOwner(context, node) === "String");
         }
         function checkBoolean(expression) {
             const node = unwrap(expression);
@@ -182,8 +181,7 @@ export const noErrorMessageMatching = {
 export const noErrorSubclass = {
     create(context) {
         function check(node) {
-            if (!node.superClass ||
-                !isBuiltInErrorConstructor(context, node.superClass))
+            if (!node.superClass || errorBase(context, node) !== "plain")
                 return;
             context.report({
                 node: node.superClass,
@@ -200,7 +198,7 @@ export const taggedErrorPlacement = {
     create(context) {
         const classes = [];
         function collect(node) {
-            if (isTaggedErrorClass(context, node))
+            if (errorBase(context, node) === "tagged")
                 classes.push(node);
         }
         function reportViolations() {

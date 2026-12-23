@@ -2,6 +2,86 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { lint } from "./lint.ts"
 
+await test("uses the referenced project that owns a file and its import aliases", () => {
+  assert.deepEqual(
+    lint(
+      {
+        preset: "betterResult",
+        tsconfigs: {
+          "tsconfig.json": {
+            files: [],
+            references: [
+              { path: "./tsconfig.tools.json" },
+              { path: "./tsconfig.app.json" },
+            ],
+          },
+          "tsconfig.tools.json": { include: ["tools"] },
+          "tsconfig.app.json": {
+            include: ["src"],
+            compilerOptions: {
+              strict: true,
+              module: "ESNext",
+              moduleResolution: "bundler",
+              paths: { "@/*": ["./src/*"] },
+            },
+          },
+        },
+      },
+      {
+        "src/outcome.ts": `export { Result } from "better-result";`,
+        "src/use.ts": `import {Result} from "@/outcome"; export const n = Result.ok(1).unwrap();`,
+        "src/failure.ts": `export function check(problem: Error) { return problem.message === "x"; }`,
+        "tools/record.ts": `export function check(data: { message: string }) { return data.message === "x"; }`,
+      },
+    ),
+    {
+      "src/outcome.ts": [],
+      "src/use.ts": ["day-mon-result(no-unwrap)"],
+      "src/failure.ts": ["day-mon-result(no-error-message-matching)"],
+      "tools/record.ts": [],
+    },
+  )
+})
+
+await test("checks actual Results rather than promises or unrelated then methods", () => {
+  const start = `import {Result} from "better-result"; const pending = Result.tryPromise(async () => 1);`
+  assert.deepEqual(
+    lint("betterResult", {
+      "pending.ts": `${start} if (pending) display();`,
+      "resolved.ts": `${start} if (await pending) display();`,
+      "observer.ts": `${start} if (pending.then(Result.tapError(report))) display();`,
+      "custom.ts": `import {Result} from "better-result";
+        declare const action: {then(handler: unknown): boolean};
+        if (action.then(Result.tapError(report))) display();`,
+      "exports.ts": `export {Result as Outcome} from "better-result";`,
+      "reexport.ts": `import {Outcome} from "./exports.js";
+        export const count = Outcome.unwrap(Outcome.ok(1));`,
+      "alias.ts": `import {Result} from "better-result";
+        export function check(item: Result<number, Error>) {
+          const copy = item;
+          if (item.isErr()) return Result.err(copy.error);
+        }`,
+      "intersection.ts": `import type {Result} from "better-result";
+        export function read(item: Result<number, Error> & {id: string}) {return item.unwrap()}`,
+      "destructured.ts": `import type {Result} from "better-result";
+        export function read(item: Result<number, Error>) {
+          if (item.isErr()) {const {error: cause} = item; throw cause}
+        }`,
+    }),
+    {
+      "pending.ts": [],
+      "resolved.ts": ["day-mon-result(no-truthy-result)"],
+      "observer.ts": [],
+      "custom.ts": [],
+      "exports.ts": [],
+      "reexport.ts": ["day-mon-result(no-unwrap)"],
+      "alias.ts": ["day-mon-result(no-result-error-forwarding)"],
+      "intersection.ts": ["day-mon-result(no-unwrap)"],
+      "destructured.ts": ["day-mon-result(no-throw-result-error)"],
+    },
+  )
+})
+
 await test("recognizes imported factories, aliases, const bindings and static unwrap", () => {
   const error = ["day-mon-result(no-unwrap)"]
   assert.deepEqual(
@@ -129,6 +209,8 @@ await test("distinguishes optional access and type assertions from presence chec
       "cast.ts": `${setup} export const n = (value as Result<number, Error>).unwrap();`,
       "presence.ts": `${setup} if (value) display(value);`,
       "boolean.ts": `${setup} export const ok = Boolean(value!);`,
+      "global.ts": `${setup} export const ok = globalThis.Boolean(value!);`,
+      "alias-boolean.ts": `${setup} const cast = Boolean; export const ok = cast(value!);`,
       "shadow.ts": `${setup} export function read(Boolean) { return Boolean(value!); }`,
     }),
     {
@@ -137,6 +219,8 @@ await test("distinguishes optional access and type assertions from presence chec
       "cast.ts": error,
       "presence.ts": [],
       "boolean.ts": ["day-mon-result(no-truthy-result)"],
+      "global.ts": ["day-mon-result(no-truthy-result)"],
+      "alias-boolean.ts": ["day-mon-result(no-truthy-result)"],
       "shadow.ts": [],
     },
   )
@@ -211,6 +295,7 @@ await test("rejects throws and explicit rejections only inside Result callbacks"
       "map.ts": `${prefix} cost.map(${fail});`,
       "match.ts": `${prefix} cost.match({ok: ${fail}, err: report});`,
       "async.ts": `${prefix} cost.andThenAsync(() => Promise.reject(new Error("failed")));`,
+      "alias-promise.ts": `${prefix} const P = Promise; cost.tap(() => P.reject(2));`,
       "static.ts": `${prefix} Result.map(cost, ${fail});`,
       "generator.ts": `${prefix} Result.gen(function* () { yield* cost; throw new Error(); });`,
       "catch.ts": `import {Result} from "better-result"; Result.try({try: ${fail}, catch: ${fail}});`,
@@ -224,6 +309,7 @@ await test("rejects throws and explicit rejections only inside Result callbacks"
       "map.ts": error,
       "match.ts": error,
       "async.ts": error,
+      "alias-promise.ts": error,
       "static.ts": error,
       "generator.ts": error,
       "catch.ts": error,

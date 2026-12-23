@@ -1,8 +1,20 @@
-import { declarationOf, definitionOf, importedName, methodName, resolveValue, unwrap as unwrapExpression, } from "./binding.js";
-const LOG_METHODS = new Set("trace debug info warn error fatal log".split(" "));
+import { argumentAt, constInitializer, declarationOf, destructuredField, importedName, methodName, resolveValue, unwrap as unwrapExpression, } from "./binding.js";
+import { TypeFacts } from "./type-facts.js";
+const LOG_METHODS = new Set([
+    "trace",
+    "debug",
+    "info",
+    "warn",
+    "error",
+    "fatal",
+    "log",
+]);
 const LOG_RECEIVER_NAMES = new Set(["log", "logger"]);
-const ERROR_NAMES = new Set(["err", "error", "exception", "cause"]);
-const BOUNDARY_TYPES = new Set("FunctionDeclaration FunctionExpression ArrowFunctionExpression".split(" "));
+const BOUNDARY_TYPES = new Set([
+    "FunctionDeclaration",
+    "FunctionExpression",
+    "ArrowFunctionExpression",
+]);
 const REGEX_OBJECT_METHODS = new Set(["test", "exec"]);
 const STRING_REGEX_METHODS = new Set(["match", "matchAll", "search"]);
 const INTERPOLATED_MESSAGE = 'Keep the message stable. Example: logger.info({ userId }, "user loaded");';
@@ -14,34 +26,34 @@ function globalName(context, expression) {
         return null;
     return node.name;
 }
-function argumentAt(call, index) {
-    const argument = call.arguments[index];
-    if (!argument || argument.type === "SpreadElement")
-        return null;
-    return argument;
-}
-function isLoggerReceiver(expression) {
-    const node = unwrapExpression(expression);
+function isNamedLogger(node) {
     if (node.type === "Identifier")
         return LOG_RECEIVER_NAMES.has(node.name);
-    if (node.type !== "MemberExpression")
-        return false;
-    const name = methodName(node);
-    return name !== null && LOG_RECEIVER_NAMES.has(name);
+    if (node.type === "MemberExpression")
+        return LOG_RECEIVER_NAMES.has(methodName(node) ?? "");
+    return false;
 }
-function logCallee(call) {
+function isLoggerReceiver(context, expression) {
+    const node = unwrapExpression(expression);
+    if (isNamedLogger(node) || isNamedLogger(resolveValue(context, node)))
+        return true;
+    const type = TypeFacts.at(context, expression);
+    const info = type?.getProperty("info");
+    return (info
+        ?.getDeclarations()
+        .some((declaration) => TypeFacts.isPackageEntry(declaration.getSourceFile(), "pino")) ?? false);
+}
+function isLogCall(context, call) {
     const callee = unwrapExpression(call.callee);
     if (callee.type !== "MemberExpression")
-        return null;
+        return false;
     const method = methodName(callee);
-    if (method === null ||
-        !LOG_METHODS.has(method) ||
-        !isLoggerReceiver(callee.object))
-        return null;
-    return callee;
+    return (method !== null &&
+        LOG_METHODS.has(method) &&
+        isLoggerReceiver(context, callee.object));
 }
 function logMessage(context, call) {
-    if (!logCallee(call))
+    if (!isLogCall(context, call))
         return null;
     const first = argumentAt(call, 0);
     if (!first)
@@ -67,95 +79,43 @@ function isDynamicMessage(expression) {
         return !isStaticMessage(node);
     return false;
 }
-function isErrorName(name) {
-    return ERROR_NAMES.has(name) || name.endsWith("Error") || name.endsWith("Err");
-}
-function isErrorConstructor(callee) {
-    const node = unwrapExpression(callee);
-    if (node.type === "Identifier")
-        return isErrorName(node.name);
-    if (node.type !== "MemberExpression")
-        return false;
-    const name = methodName(node);
-    return name !== null && isErrorName(name);
-}
-function declarationErrorInit(declaration) {
-    if (declaration?.type !== "VariableDeclarator" || !declaration.init)
-        return null;
-    const init = unwrapExpression(declaration.init);
-    if (init.type === "ObjectExpression")
-        return false;
-    if (init.type === "NewExpression")
-        return isErrorConstructor(init.callee);
-    if (init.type === "Identifier")
-        return isErrorName(init.name);
-    return null;
-}
-function declaredErrorType(definition) {
-    const type = definition?.name.typeAnnotation?.typeAnnotation;
-    if (type?.type === "TSTypeLiteral")
-        return false;
-    if (type?.type === "TSTypeReference" && type.typeName.type === "Identifier")
-        return isErrorName(type.typeName.name);
-    return null;
-}
-function isErrorIdentifier(context, identifier) {
-    const definition = definitionOf(context, identifier);
-    if (definition?.type === "CatchClause")
-        return true;
-    return (declaredErrorType(definition) ??
-        declarationErrorInit(definition?.node) ??
-        isErrorName(identifier.name));
-}
-function isErrorExpression(context, expression) {
-    const node = unwrapExpression(expression);
-    if (node.type === "Identifier")
-        return isErrorIdentifier(context, node);
-    if (node.type === "NewExpression")
-        return isErrorConstructor(node.callee);
-    if (node.type !== "MemberExpression")
-        return false;
-    const name = methodName(node);
-    return name !== null && isErrorName(name);
-}
-function insideLogCall(node) {
+function insideLogCall(context, node) {
     for (let current = node.parent; current; current = current.parent) {
         if (BOUNDARY_TYPES.has(current.type))
             return false;
-        if (current.type === "CallExpression" && logCallee(current))
+        if (current.type === "CallExpression" && isLogCall(context, current))
             return true;
     }
     return false;
 }
 function isErrorArgument(context, call) {
     const argument = argumentAt(call, 0);
-    return argument !== null && isErrorExpression(context, argument);
+    return argument !== null && TypeFacts.isError(context, argument);
 }
-function isStringCall(context, call) {
-    const callee = unwrapExpression(call.callee);
-    if (callee.type !== "Identifier")
+function utilImport(context, node) {
+    if (node.type !== "Identifier")
+        return null;
+    const binding = declarationOf(context, node);
+    return importedName(binding, "node:util") ?? importedName(binding, "util");
+}
+function isStringConverter(context, callee) {
+    if (callee.type === "Identifier")
+        return (globalName(context, callee) === "String" ||
+            utilImport(context, callee) === "inspect");
+    if (callee.type !== "MemberExpression" || methodName(callee) !== "inspect")
         return false;
-    if (globalName(context, callee) === "String")
-        return isErrorArgument(context, call);
-    const binding = declarationOf(context, callee);
-    return (importedName(binding, "node:util") === "inspect" &&
-        isErrorArgument(context, call));
+    const source = utilImport(context, callee.object);
+    return (source === "*" ||
+        source === "default" ||
+        globalName(context, callee.object) === "util");
 }
 function isManualStringifyCall(context, call) {
     const callee = unwrapExpression(call.callee);
-    if (callee.type === "Identifier")
-        return isStringCall(context, call);
-    if (callee.type !== "MemberExpression")
+    if (callee.type === "MemberExpression" && methodName(callee) === "toString")
+        return TypeFacts.isError(context, callee.object);
+    if (!isJsonStringify(context, call) && !isStringConverter(context, callee))
         return false;
-    const name = methodName(callee);
-    if (name === "toString")
-        return isErrorExpression(context, callee.object);
-    if (name === "inspect")
-        return isErrorArgument(context, call);
-    if (name !== "stringify")
-        return false;
-    return (globalName(context, callee.object) === "JSON" &&
-        isErrorArgument(context, call));
+    return isErrorArgument(context, call);
 }
 function isJsonStringify(context, call) {
     const callee = unwrapExpression(call.callee);
@@ -167,9 +127,8 @@ function isRegexExpression(context, expression) {
     const current = resolveValue(context, expression);
     if (current.type === "Literal")
         return "regex" in current;
-    if (current.type !== "NewExpression" && current.type !== "CallExpression")
-        return false;
-    return globalName(context, current.callee) === "RegExp";
+    const type = TypeFacts.at(context, expression);
+    return !!type && TypeFacts.isBuiltIn(type, "RegExp");
 }
 function isSerializedJson(context, expression) {
     const current = resolveValue(context, expression);
@@ -183,8 +142,8 @@ function regexObjectCall(context, call) {
     const argument = argumentAt(call, 0);
     if (name === null || !REGEX_OBJECT_METHODS.has(name) || argument === null)
         return false;
-    return (isRegexExpression(context, callee.object) &&
-        isSerializedJson(context, argument));
+    return (isSerializedJson(context, argument) &&
+        TypeFacts.methodOwner(context, call) === "RegExp");
 }
 function stringRegexCall(context, call) {
     const callee = unwrapExpression(call.callee);
@@ -197,14 +156,18 @@ function stringRegexCall(context, call) {
     return (isSerializedJson(context, callee.object) &&
         isRegexExpression(context, argument));
 }
-function expectedValue(receiver) {
+function expectedValue(context, receiver) {
     const node = unwrapExpression(receiver);
     if (node.type === "MemberExpression")
-        return expectedValue(node.object);
+        return expectedValue(context, node.object);
     if (node.type !== "CallExpression")
         return null;
-    const callee = unwrapExpression(node.callee);
-    if (callee.type !== "Identifier" || callee.name !== "expect")
+    const callee = resolveValue(context, node.callee);
+    if (callee.type !== "Identifier")
+        return null;
+    const binding = declarationOf(context, callee);
+    const name = importedName(binding, "vitest") ?? importedName(binding, "@jest/globals");
+    if (name !== "expect" && globalName(context, callee) !== "expect")
         return null;
     return argumentAt(node, 0);
 }
@@ -215,17 +178,23 @@ function toMatchCall(context, call) {
     const pattern = argumentAt(call, 0);
     if (pattern === null || !isRegexExpression(context, pattern))
         return false;
-    const actual = expectedValue(callee.object);
+    const actual = expectedValue(context, callee.object);
     return actual !== null && isSerializedJson(context, actual);
 }
-function isAssertReceiver(expression) {
-    const node = unwrapExpression(expression);
-    if (node.type === "Identifier")
-        return node.name === "assert";
-    if (node.type !== "MemberExpression" || methodName(node) !== "strict")
+function isAssertReceiver(context, expression) {
+    const receiver = resolveValue(context, expression);
+    const node = receiver.type === "MemberExpression" && methodName(receiver) === "strict"
+        ? resolveValue(context, receiver.object)
+        : receiver;
+    if (node.type !== "Identifier")
         return false;
-    const object = unwrapExpression(node.object);
-    return object.type === "Identifier" && object.name === "assert";
+    const binding = declarationOf(context, node);
+    if (!binding)
+        return node.name === "assert";
+    return ["node:assert", "node:assert/strict", "assert", "assert/strict"].some((source) => {
+        const name = importedName(binding, source);
+        return name === "*" || name === "default" || name === "strict";
+    });
 }
 function assertMatcherCall(context, call) {
     const callee = unwrapExpression(call.callee);
@@ -234,7 +203,7 @@ function assertMatcherCall(context, call) {
     const name = methodName(callee);
     if (name !== "match" && name !== "doesNotMatch")
         return false;
-    if (!isAssertReceiver(callee.object))
+    if (!isAssertReceiver(context, callee.object))
         return false;
     const actual = argumentAt(call, 0);
     const pattern = argumentAt(call, 1);
@@ -263,32 +232,53 @@ export const noInterpolatedLogMessage = {
 export const noManualErrorSerialization = {
     create(context) {
         function report(node) {
-            if (insideLogCall(node))
-                context.report({ node, message: MANUAL_ERROR_MESSAGE });
+            context.report({ node, message: MANUAL_ERROR_MESSAGE });
+        }
+        function checkField(node, field) {
+            if (field.name !== "message" && field.name !== "stack")
+                return;
+            if (insideLogCall(context, node) &&
+                TypeFacts.isError(context, field.object))
+                report(node);
         }
         return {
+            VariableDeclarator(node) {
+                const init = constInitializer(node);
+                const alias = init?.type === "MemberExpression"
+                    ? { name: methodName(init), object: init.object }
+                    : null;
+                if (!alias && node.id.type !== "ObjectPattern")
+                    return;
+                const bindings = context.sourceCode.getDeclaredVariables(node);
+                const references = bindings.flatMap((binding) => binding.references);
+                for (const { identifier } of references) {
+                    const field = alias ?? destructuredField(context, identifier);
+                    if (field)
+                        checkField(identifier, field);
+                }
+            },
             MemberExpression(node) {
-                const name = methodName(node);
-                if ((name === "message" || name === "stack") &&
-                    isErrorExpression(context, node.object))
-                    report(node);
+                checkField(node, { name: methodName(node), object: node.object });
             },
             TemplateLiteral(node) {
+                if (!insideLogCall(context, node))
+                    return;
                 for (const expression of node.expressions) {
-                    if (isErrorExpression(context, expression))
+                    if (TypeFacts.isError(context, expression))
                         report(expression);
                 }
             },
             BinaryExpression(node) {
-                if (node.operator !== "+")
+                if (node.operator !== "+" || !insideLogCall(context, node))
                     return;
-                if (isErrorExpression(context, node.left))
+                if (TypeFacts.isError(context, node.left))
                     report(node.left);
-                if (isErrorExpression(context, node.right))
+                if (TypeFacts.isError(context, node.right))
                     report(node.right);
             },
             CallExpression(node) {
-                if (isManualStringifyCall(context, node))
+                if (insideLogCall(context, node) &&
+                    isManualStringifyCall(context, node))
                     report(node);
             },
         };

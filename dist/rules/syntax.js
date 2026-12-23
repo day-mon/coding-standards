@@ -1,4 +1,5 @@
 import { declarationOf, importedName, isTransparentWrapper, methodName, unwrap, } from "./binding.js";
+import { TypeFacts } from "./type-facts.js";
 function assertionFor(type) {
     let current = type;
     while (current.parent?.type.startsWith("TS")) {
@@ -73,6 +74,11 @@ export const noClassNameSelfReference = {
     },
 };
 const THIS_METHODS = new Set(["call", "apply", "bind"]);
+const FUNCTION_TYPES = new Set([
+    "Function",
+    "CallableFunction",
+    "NewableFunction",
+]);
 const LOCALE_APIS = new Set([
     "Collator",
     "DateTimeFormat",
@@ -113,14 +119,23 @@ export const noPlaceholderArguments = {
                 return (call.type === "NewExpression" &&
                     kind === "emptyObject" &&
                     globalName(callee) === "Proxy");
+            const method = methodName(callee);
+            if (method && THIS_METHODS.has(method))
+                return (call.type === "CallExpression" &&
+                    acceptsThisArgument(call, callee.object));
             return permitsMember(callee, kind);
+        }
+        function acceptsThisArgument(call, receiver) {
+            const type = TypeFacts.at(context, receiver);
+            if (!type || type.isAny() || type.isUnknown())
+                return true;
+            const owner = TypeFacts.methodOwner(context, call);
+            return owner !== null && FUNCTION_TYPES.has(owner);
         }
         function permitsMember(callee, kind) {
             const method = methodName(callee);
             if (!method)
                 return false;
-            if (THIS_METHODS.has(method))
-                return true;
             if (kind === "undefined")
                 return globalName(callee.object) === "Intl" && LOCALE_APIS.has(method);
             return kind === "emptyObject" && isTarget(callee);
@@ -143,8 +158,8 @@ export const noPlaceholderArguments = {
             const binding = declarationOf(context, callee.object);
             if (!binding)
                 return callee.object.name === "React";
-            return (binding.parent?.type === "ImportDeclaration" &&
-                binding.parent.source.value === "react");
+            const name = importedName(binding, "react");
+            return name === "*" || name === "default";
         }
         function permitsSecond(call) {
             const callee = unwrap(call.callee);

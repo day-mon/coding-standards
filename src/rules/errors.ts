@@ -1,48 +1,38 @@
 import type { Context, ESTree, Rule } from "@oxlint/plugins"
 import {
-  constInitializer,
+  argumentAt,
   declarationOf,
+  destructuredField,
   importedName,
   methodName,
+  resolveValue,
   unwrap,
 } from "./binding.ts"
-import { isResult, ResultOrigin } from "./result-origin.ts"
 import { ResultType } from "./result-type.ts"
+import { TypeFacts } from "./type-facts.ts"
 
-const BUILT_IN_ERRORS = new Set(
-  "Error EvalError RangeError ReferenceError SyntaxError TypeError URIError AggregateError".split(
-    " ",
-  ),
-)
-const MATCHING_METHODS = new Set(
-  "includes startsWith endsWith indexOf lastIndexOf match matchAll search".split(
-    " ",
-  ),
-)
-const COMPARISON_OPERATORS = new Set("== != === !== < <= > >=".split(" "))
+const MATCHING_METHODS = new Set<string>([
+  "includes",
+  "startsWith",
+  "endsWith",
+  "indexOf",
+  "lastIndexOf",
+  "match",
+  "matchAll",
+  "search",
+] satisfies (keyof string)[])
+const COMPARISON_OPERATORS = new Set<ESTree.BinaryOperator>([
+  "==",
+  "!=",
+  "===",
+  "!==",
+  "<",
+  "<=",
+  ">",
+  ">=",
+])
 const ERROR_SUFFIX = "Error"
 const ERROR_FILE_SUFFIX = ".error.ts"
-
-function isBuiltInErrorConstructor(
-  context: Context,
-  expression: ESTree.Expression,
-): boolean {
-  const node = unwrap(expression)
-  if (node.type === "Identifier")
-    return (
-      BUILT_IN_ERRORS.has(node.name) &&
-      context.sourceCode.isGlobalReference(node)
-    )
-  if (node.type !== "MemberExpression") return false
-  const property = methodName(node)
-  if (!property || !BUILT_IN_ERRORS.has(property)) return false
-  const object = unwrap(node.object)
-  return (
-    object.type === "Identifier" &&
-    object.name === "globalThis" &&
-    context.sourceCode.isGlobalReference(object)
-  )
-}
 
 function isBetterResultTaggedError(
   context: Context,
@@ -63,9 +53,11 @@ function isBetterResultTaggedError(
   )
 }
 
-function isTaggedErrorClass(context: Context, node: ESTree.Class): boolean {
-  if (!node.superClass) return false
-  const heritage = unwrap(node.superClass)
+function usesTaggedError(
+  context: Context,
+  expression: ESTree.Expression,
+): boolean {
+  const heritage = unwrap(expression)
   if (heritage.type !== "CallExpression") return false
   if (isBetterResultTaggedError(context, heritage.callee)) return true
   if (
@@ -74,6 +66,23 @@ function isTaggedErrorClass(context: Context, node: ESTree.Class): boolean {
   )
     return false
   return isBetterResultTaggedError(context, heritage.callee.callee)
+}
+
+function errorBase(
+  context: Context,
+  node: ESTree.Class,
+): "tagged" | "plain" | null {
+  if (!node.superClass) return null
+  if (usesTaggedError(context, node.superClass)) return "tagged"
+  const constructor = TypeFacts.at(context, node.superClass)
+  const signatures = constructor?.getConstructSignatures()
+  if (!signatures?.length) return null
+  const instances = signatures.map((signature) => signature.getReturnType())
+  if (instances.every((instance) => ResultType.isTaggedError(instance)))
+    return "tagged"
+  return instances.every((instance) => TypeFacts.isBuiltIn(instance, "Error"))
+    ? "plain"
+    : null
 }
 
 function kebabCase(name: string): string {
@@ -102,15 +111,8 @@ function derivedMessageSource(
   return node.callee.object
 }
 
-function firstArgument(args: ESTree.Argument[]): ESTree.Expression | null {
-  const [first] = args
-  if (!first || first.type === "SpreadElement") return null
-  return first
-}
-
 export const noErrorMessageMatching: Rule = {
   create(context) {
-    const origin = new ResultOrigin(context)
     const reported = new Set<ESTree.Node>()
 
     function report(node: ESTree.Node): void {
@@ -123,58 +125,50 @@ export const noErrorMessageMatching: Rule = {
       })
     }
 
-    function isError(expression: ESTree.Expression): boolean {
-      const node = unwrap(expression)
-      const binding =
-        node.type === "Identifier" ? declarationOf(context, node) : null
-      if (binding?.type === "CatchClause") return true
-      if (
-        node.type === "MemberExpression" &&
-        methodName(node) === "error" &&
-        isResult(origin.of(node.object))
-      )
-        return true
-      return ResultType.hasErrorMessage(context, expression)
-    }
-
     function isErrorMessage(expression: ESTree.Expression): boolean {
       const seen = new Set<ESTree.Expression>()
-      let node = expression
+      let node = resolveValue(context, expression)
       while (!seen.has(node)) {
         seen.add(node)
-        node = unwrap(node)
+        if (node.type === "Identifier") return isDestructuredMessage(node)
         if (node.type === "MemberExpression" && methodName(node) === "message")
-          return isError(node.object)
-        if (node.type === "MemberExpression") {
-          node = node.object
-          continue
-        }
-        if (node.type === "Identifier") {
-          node = constInitializer(declarationOf(context, node)) ?? node
-          continue
-        }
-        const source = derivedMessageSource(node)
+          return TypeFacts.isError(context, node.object)
+        const source =
+          node.type === "MemberExpression"
+            ? node.object
+            : derivedMessageSource(node)
         if (!source) return false
-        node = source
+        node = resolveValue(context, source)
       }
       return false
     }
 
-    function isMatchingCall(expression: ESTree.Expression): boolean {
-      const node = unwrap(expression)
-      if (
-        node.type !== "CallExpression" ||
-        node.callee.type !== "MemberExpression"
+    function isDestructuredMessage(node: ESTree.IdentifierReference): boolean {
+      const field = destructuredField(context, node)
+      return (
+        field?.name === "message" && TypeFacts.isError(context, field.object)
       )
-        return false
+    }
+
+    function isRegexMatch(node: ESTree.CallExpression): boolean {
+      const argument = argumentAt(node, 0)
+      return (
+        !!argument &&
+        isErrorMessage(argument) &&
+        TypeFacts.methodOwner(context, node) === "RegExp"
+      )
+    }
+
+    function isMatchingCall(node: ESTree.CallExpression): boolean {
+      if (node.callee.type !== "MemberExpression") return false
       const method = methodName(node.callee)
       if (!method) return false
-      if (method === "test" || method === "exec") {
-        const argument = firstArgument(node.arguments)
-        if (!argument) return false
-        return isErrorMessage(argument)
-      }
-      return MATCHING_METHODS.has(method) && isErrorMessage(node.callee.object)
+      if (method === "test" || method === "exec") return isRegexMatch(node)
+      return (
+        MATCHING_METHODS.has(method) &&
+        isErrorMessage(node.callee.object) &&
+        TypeFacts.methodOwner(context, node) === "String"
+      )
     }
 
     function checkBoolean(expression: ESTree.Expression): void {
@@ -222,11 +216,7 @@ export const noErrorMessageMatching: Rule = {
 export const noErrorSubclass: Rule = {
   create(context) {
     function check(node: ESTree.Class): void {
-      if (
-        !node.superClass ||
-        !isBuiltInErrorConstructor(context, node.superClass)
-      )
-        return
+      if (!node.superClass || errorBase(context, node) !== "plain") return
       context.report({
         node: node.superClass,
         message:
@@ -244,7 +234,7 @@ export const taggedErrorPlacement: Rule = {
   create(context) {
     const classes: ESTree.Class[] = []
     function collect(node: ESTree.Class): void {
-      if (isTaggedErrorClass(context, node)) classes.push(node)
+      if (errorBase(context, node) === "tagged") classes.push(node)
     }
     function reportViolations(): void {
       const segments = context.filename.replaceAll("\\", "/").split("/")

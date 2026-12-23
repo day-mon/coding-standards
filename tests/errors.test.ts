@@ -6,6 +6,73 @@ const MESSAGE = "day-mon-result(no-error-message-matching)"
 const SUBCLASS = "day-mon-result(no-error-subclass)"
 const PLACEMENT = "day-mon-result(tagged-error-placement)"
 
+await test("follows Error inheritance and aliases but not structural lookalikes", () => {
+  assert.deepEqual(
+    lint("betterResult", {
+      "bases.ts": `export const Base = TypeError;
+        export class Failure extends Base { override message = "failed" }`,
+      "derived.ts": `import { Failure } from "./bases.js";
+        export class Child extends Failure {}
+        export function check(problem: Child) { return problem.message === "x" }`,
+      "payload.ts": `class ApiError { name = "api"; message = "x" }
+        export class RecordValue extends ApiError {}`,
+      "mixed.ts": `export function check(value: Error | {message: string}) {
+        return value.message === "x";
+      }`,
+      "payload-result.ts": `import {Result} from "better-result";
+        const response = Result.err({message: "pending"});
+        export const pending = response.error.message === "pending";`,
+      "tagged.ts": `import {TaggedError} from "better-result";
+        const Base = TaggedError("Missing");
+        export class Missing extends Base {}`,
+      "constrained.ts": `export function check<T extends Error>(problem: T) {
+        return problem.message === "missing";
+      }`,
+    }),
+    {
+      "bases.ts": [SUBCLASS],
+      "derived.ts": [MESSAGE, SUBCLASS],
+      "payload.ts": [],
+      "mixed.ts": [],
+      "payload-result.ts": [],
+      "tagged.ts": [PLACEMENT],
+      "constrained.ts": [MESSAGE],
+    },
+  )
+})
+
+await test("checks matching method declarations and parsed comparison operators", () => {
+  assert.deepEqual(
+    lint("betterResult", {
+      "runner.ts": `export function check(error: Error, runner: {exec(text: string): void}) {
+        runner.exec(error.message);
+      }`,
+      "pattern.ts": `export function check(error: Error, pattern: RegExp) {
+        return pattern.exec(error.message);
+      }`,
+      "custom.ts": `export function check(error: Error, runner: {test(text: string): boolean}) {
+        return runner.test(error.message);
+      }`,
+      "array.ts": `export function check(error: Error) { return error.message.split(" ").includes("x"); }`,
+      "string.ts": `export function check(error: Error) { return error.message.trim().includes("x"); }`,
+      "destructured.ts": `export function check(error: Error) {
+        const {message: reason} = error;
+        return "x" <= reason;
+      }`,
+      "format.ts": `export function show(error: Error) { return "error: " + error.message; }`,
+    }),
+    {
+      "runner.ts": [],
+      "pattern.ts": [MESSAGE],
+      "custom.ts": [],
+      "array.ts": [],
+      "string.ts": [MESSAGE],
+      "destructured.ts": [MESSAGE],
+      "format.ts": [],
+    },
+  )
+})
+
 await test("checks the actual Error type at the comparison, not a name or an earlier guard", () => {
   assert.deepEqual(
     lint("betterResult", {

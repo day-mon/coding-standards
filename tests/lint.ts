@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import {
+  closeSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -14,13 +17,14 @@ import type * as presets from "@day-mon/oxlint-config"
 import type { OxlintConfig } from "oxlint"
 
 const root = resolve(import.meta.dirname, "..")
-const cli = join(root, "node_modules/oxlint/bin/oxlint")
+const OXLINT_CLI = join(root, "node_modules/oxlint/bin/oxlint")
 
 type Preset = keyof typeof presets
 
 interface ConsumerConfig {
   preset: Preset | Preset[]
   overrides?: OxlintConfig["overrides"]
+  tsconfigs?: Record<string, object>
 }
 
 interface Finding {
@@ -35,13 +39,36 @@ interface Report {
   number_of_files: number
 }
 
-function consumer(config: Preset | Preset[] | ConsumerConfig) {
-  const { preset, overrides = [] } =
-    typeof config === "string" || Array.isArray(config)
-      ? { preset: config }
-      : config
+function temporaryDirectory(): string {
   const cwd = mkdtempSync(join(tmpdir(), "oxlint-presets-"))
   after(() => rmSync(cwd, { recursive: true, force: true }))
+  return cwd
+}
+
+export function ruleCatalog(): unknown {
+  // Bun on Linux can truncate the Oxlint catalog when stdout is a pipe.
+  const path = join(temporaryDirectory(), "rules.json")
+  const output = openSync(path, "w")
+  try {
+    execFileSync(process.execPath, [OXLINT_CLI, "--rules", "--format=json"], {
+      stdio: ["ignore", output, "pipe"],
+    })
+  } finally {
+    closeSync(output)
+  }
+  const json = readFileSync(path, "utf8")
+  return JSON.parse(json)
+}
+
+function consumer(config: Preset | Preset[] | ConsumerConfig) {
+  const {
+    preset,
+    overrides = [],
+    tsconfigs,
+  } = typeof config === "string" || Array.isArray(config)
+    ? { preset: config }
+    : config
+  const cwd = temporaryDirectory()
   const scope = join(cwd, "node_modules/@day-mon")
   mkdirSync(scope, { recursive: true })
   symlinkSync(root, join(scope, "oxlint-config"), "junction")
@@ -54,24 +81,29 @@ function consumer(config: Preset | Preset[] | ConsumerConfig) {
     )
   }
   const names = [preset].flat().join(", ")
+  const projectSettings = preset.includes("cloudflare")
+    ? "env: cloudflare.env, ignorePatterns: cloudflare.ignorePatterns,"
+    : ""
   writeFileSync(
     join(cwd, "oxlint.config.mts"),
     `
     import { ${names} } from "@day-mon/oxlint-config";
-    export default { extends: [${names}], overrides: ${JSON.stringify(overrides)} };
+    export default { extends: [${names}], ${projectSettings} overrides: ${JSON.stringify(overrides)} };
   `,
   )
-  writeFileSync(
-    join(cwd, "tsconfig.json"),
-    JSON.stringify({
+  const projects = tsconfigs ?? {
+    "tsconfig.json": {
       compilerOptions: {
         target: "ES2023",
         module: "NodeNext",
+        jsx: "preserve",
         strict: true,
         noEmit: true,
       },
-    }),
-  )
+    },
+  }
+  for (const [file, project] of Object.entries(projects))
+    writeFileSync(join(cwd, file), JSON.stringify(project))
   return { cwd, preset }
 }
 
@@ -86,7 +118,7 @@ export function diagnostics(
     writeFileSync(file, source)
   }
   const paths = Object.keys(files)
-  const args = [cli, "--format=json", "--threads=1", ...paths]
+  const args = [OXLINT_CLI, "--format=json", "--threads=1", ...paths]
   if (preset.includes("typescript")) args.push("--type-aware")
   const bin = join(root, "node_modules/.bin")
   const run = spawnSync(process.execPath, args, {

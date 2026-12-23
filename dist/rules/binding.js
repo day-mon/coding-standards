@@ -1,10 +1,18 @@
-export function methodName(member) {
-    const { property, computed } = member;
+function staticName(property, computed) {
     if (!computed && property.type === "Identifier")
         return property.name;
     if (property.type === "Literal" && typeof property.value === "string")
         return property.value;
     return null;
+}
+export function methodName(member) {
+    return staticName(member.property, member.computed);
+}
+export function argumentAt(call, index) {
+    const argument = call.arguments[index];
+    if (!argument || argument.type === "SpreadElement")
+        return null;
+    return argument;
 }
 export function isTransparentWrapper(node) {
     return (node.type === "ChainExpression" ||
@@ -34,13 +42,35 @@ export function declarationOf(context, id) {
     const definition = definitionOf(context, id);
     return definition?.node;
 }
-export function constInitializer(declaration) {
+function constDeclaration(declaration) {
     if (declaration?.type !== "VariableDeclarator")
         return null;
-    const { parent, id, init } = declaration;
+    const { parent } = declaration;
     if (parent.type !== "VariableDeclaration" || parent.kind !== "const")
         return null;
-    return id.type === "Identifier" ? init : null;
+    return declaration;
+}
+export function constInitializer(declaration) {
+    const variable = constDeclaration(declaration);
+    return variable?.id.type === "Identifier" ? variable.init : null;
+}
+function bindingKey(pattern, definition) {
+    for (const field of pattern.properties) {
+        if (field.type !== "Property" || field.value !== definition.name)
+            continue;
+        return staticName(field.key, field.computed);
+    }
+    return null;
+}
+export function destructuredField(context, reference) {
+    const definition = definitionOf(context, reference);
+    if (!definition)
+        return null;
+    const declaration = constDeclaration(definition.node);
+    if (!declaration?.init || declaration.id.type !== "ObjectPattern")
+        return null;
+    const name = bindingKey(declaration.id, definition);
+    return name === null ? null : { name, object: declaration.init };
 }
 export function resolveValue(context, expression) {
     let current = unwrap(expression);
@@ -60,8 +90,9 @@ export function importedName(binding, source) {
         return null;
     if (binding.type === "ImportNamespaceSpecifier")
         return "*";
-    if (binding.type !== "ImportSpecifier" ||
-        binding.imported.type !== "Identifier")
+    if (binding.type === "ImportDefaultSpecifier")
+        return "default";
+    if (binding.type !== "ImportSpecifier")
         return null;
-    return binding.imported.name;
+    return staticName(binding.imported, false);
 }

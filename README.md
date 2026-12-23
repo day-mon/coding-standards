@@ -7,7 +7,7 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 1. Install from GitHub with Node 22.18+ on the 22.x line, or Node 24.11 or later. This package isn't published to npm.
 
    ```sh
-   npm install -DE --allow-git=root oxlint@1.81.0 oxlint-tsgolint@7.0.2001 'github:day-mon/coding-standards#v0.2.0'
+   npm install -DE --allow-git=root oxlint@1.99.0 tsrs@7.1.0 'github:day-mon/coding-standards#semver:*'
    ```
 
    npm 12 blocks Git dependencies by default. `--allow-git=root` permits direct Git dependencies for this command. Omit the flag on older npm versions.
@@ -31,7 +31,7 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 
    To lint the entire project, use `--ignore-pattern '**/node_modules/**' .` instead of `src`. This excludes installed dependencies even without a `.gitignore`.
 
-Commit `package.json`, your lockfile and the config. On npm 12, use `npm ci --allow-git=root` in CI. Review the lockfile's resolved commit when you change tags. You can also replace the tag with a full commit SHA.
+`#semver:*` selects the latest stable tag on a fresh install, including new major versions. Commit the lockfile to pin the resolved commit. On npm 12, use `npm ci --allow-git=root` in CI. To stay on one major version, use a range like `#semver:^1` instead.
 
 ## Pick presets
 
@@ -44,13 +44,50 @@ Import any combination of these named exports. Add each one to `extends` once. N
 | `vitest` | Test and spec files and files in `__tests__`. Prefer `test`, `test.for` and `toStrictEqual`. Reject focused tests and conditional assertions. |
 | `react` | Hook usage, dependency arrays, JSX keys, duplicate props and direct state mutation. |
 | `betterResult` | Result handling, error propagation, callback failures and tagged error classes. |
-| `antiSlop` | 17 [anti-slop](https://github.com/dmmulroy/anti-slop) rules plus Oxlint's accumulating-spread check. Includes stricter policies on mocks, `typeof`, `unknown` and assertions. |
+| `cloudflare` | [Cloudflare's preset](https://github.com/cloudflare/oxlint-config) checks unsafe values, promises, type imports and code quality. It also reports TypeScript compiler errors. |
 | `landmines` | Five [Landmines](https://github.com/interfere-inc/landmines) checks for fixed sleeps, retries that mask flakes, test doubles, polling and unhandled MSW requests. |
 | `landminesStructure` | Landmines' test names and colocation rules. Skip this preset if you keep tests in a separate `tests/` tree. |
 
-For JavaScript alone, use `base` without `oxlint-tsgolint` or `--type-aware`. The [preset definitions](src/index.ts) list every explicit rule. Oxlint also enables its default correctness checks.
+For JavaScript alone, use `base` without `tsrs` or `--type-aware`.
 
-The `antiSlop` preset uses the compiled [MIT-licensed fork](https://github.com/aranlucas/oxlint-plugin-anti-slop) of the [upstream rules](https://github.com/dmmulroy/anti-slop/tree/13909c9e07590f5a85d93c62712259fe14a883f7). It does not include Effect. None of the other presets enable these third-party rules.
+## Rule categories
+
+Choose [presets](src/index.ts) in `extends`. Use [the rule groups](src/rule-groups.ts) to find a rule within a preset. Categories describe why a rule exists. They aren't extra presets and don't set severity.
+
+| Category | What it means | Example |
+| --- | --- | --- |
+| `correctness` | Definite mistakes or code that has no effect | `typescript/no-floating-promises` |
+| `suspicious` | Likely mistakes, such as hiding a failure | `day-mon-result/no-silent-fallback` |
+| `pedantic` | Stricter checks that can flag valid code | `max-depth` |
+| `perf` | Avoidable work, such as copying an array on every iteration | `oxc/no-accumulating-spread` |
+| `style` | Inconsistent ways to express the same idea | `day-mon/name-call-result` |
+| `restriction` | Language features or APIs the project disallows | `day-mon/no-catch` |
+| `nursery` | New rules still under development | `no-useless-assignment` |
+
+The groups follow Oxlint's built-in categories and Landmines' published lists. We use the same labels for our custom rules. The `perf` and `nursery` examples come from the opt-in `cloudflare` preset, not `base`.
+
+## Switch from `antiSlop` to `cloudflare`
+
+The `cloudflare` export replaces `antiSlop`. It stays opt-in. Projects that use only `base` and `typescript` don't enable Cloudflare's rules.
+
+1. If you installed `oxlint-tsgolint` for v0.2.0, run `npm uninstall --allow-git=root oxlint-tsgolint`. Run the [install command above](#use-it-in-a-typescript-project) to upgrade Oxlint and install `tsrs`.
+2. Replace `antiSlop` in your imports and `extends`. Put `cloudflare` first so later presets can override it. Set `env` and `ignorePatterns` at the root because Oxlint doesn't inherit them through `extends`.
+
+   ```ts
+   import { defineConfig } from "oxlint"
+   import { base, cloudflare, typescript } from "@day-mon/oxlint-config"
+
+   export default defineConfig({
+     extends: [cloudflare, base, typescript],
+     env: cloudflare.env,
+     ignorePatterns: cloudflare.ignorePatterns,
+   })
+   ```
+
+3. Review any `anti-slop/*` overrides. Some checks now use `quality/*`, such as `quality/no-array-filter-map`. Others, like the ban on `typeof`, no longer apply.
+4. Run `npx oxlint --max-warnings 0 src`. Cloudflare enables type-aware linting and type checking automatically.
+
+This preset keeps Oxlint's default correctness warnings and skips Cloudflare's TypeScript test exemptions. Tests still reject explicit `any`, non-null assertions and thrown strings.
 
 ## What a diagnostic looks like
 
@@ -62,7 +99,33 @@ day-mon(name-call-result): Name the result before reading a property. Example: c
 
 Examples illustrate the pattern. Adapt the names and return values to your code. Oxlint and third-party plugins supply their own messages.
 
-## Custom rules in `base`
+## Custom rules by category
+
+`base` enables `day-mon/*`. `betterResult` enables `day-mon-result/*`. To override one rule, use its full ID, not the category.
+
+| Category | Rule | Preferred pattern |
+| --- | --- | --- |
+| `correctness` | `day-mon-result/no-throw-in-result-callback` | Capture throwing operations with `Result.try` or `Result.tryPromise` inside an inline callback. |
+| `correctness` | `day-mon-result/no-truthy-result` | Check `isOk()` or `isErr()` instead of testing the object. |
+| `suspicious` | `day-mon/no-manual-error-serialization` | Pass the error intact: `logger.error({ err }, "read failed")`. |
+| `suspicious` | `day-mon/no-regex-on-serialized-json` | Check a field directly: `expect(order.status).toBe("paid")`. |
+| `suspicious` | `day-mon-result/no-error-message-matching` | Branch on a tag or typed field, not the error message. |
+| `suspicious` | `day-mon-result/no-silent-fallback` | Observe the failure with `tapError` before `unwrapOr`. |
+| `pedantic` | `day-mon/no-placeholder-arguments` | Use `loadOrders({ limit: 10 })` instead of skipping a positional argument with `undefined` or `{}`. |
+| `pedantic` | `day-mon-result/no-result-error-forwarding` | Return the existing failure instead of rebuilding it with `Result.err`. In `Result.gen`, propagate it with `yield*`. |
+| `style` | `day-mon/name-call-result` | Name the result: `const order = loadOrder(); return order.id;` |
+| `style` | `day-mon/named-options` | Use one destructured object: `function load({ id, limit }: LoadOptions) { return fetchOrders(id, limit) }` |
+| `style` | `day-mon/no-class-name-self-reference` | Use `this.parse(text)` inside a static method. Use the class name from instance methods. |
+| `style` | `day-mon/no-interpolated-log-message` | Keep the message stable: `logger.info({ userId }, "user loaded")`. |
+| `style` | `day-mon-result/tagged-error-placement` | Put one tagged error in each file. For example, put `OrderMissingError` in `errors/order-missing.error.ts`. |
+| `restriction` | `day-mon/no-catch` | Handle expected failures at the boundary, for example `await load().catch(handleFailure)`. `try` with `finally` is allowed. |
+| `restriction` | `day-mon/no-iife` | Declare a named function and call it separately. |
+| `restriction` | `day-mon/no-inline-object-assertion` | Validate untrusted data with `UserSchema.parse(input)` rather than asserting an inline type, including one inside a generic. |
+| `restriction` | `day-mon-result/no-error-subclass` | Define a `TaggedError` instead of extending a built-in `Error` class. |
+| `restriction` | `day-mon-result/no-throw-result-error` | Return the failed Result instead of throwing its error. |
+| `restriction` | `day-mon-result/no-unwrap` | Return the Result or handle both cases with `match`. |
+
+### Custom rules in `base`
 
 `day-mon/name-call-result` requires a binding before you read a property or index from a call, constructor or tagged template. It checks optional and awaited expressions too.
 
@@ -77,6 +140,8 @@ const labels = input.trim().split(".")
 ```
 
 Destructuring, method chains and Vitest matcher chains such as `expect(value).not.toBe(null)` are allowed. The rule checks for a binding, not the quality of its name.
+
+The logging rules recognize Pino types and the `log` and `logger` naming conventions. They check the value's type at the log call. A payload named `ApiError` doesn't count as an `Error` just because it has a `message` field.
 
 `day-mon/named-options` flags optional inputs and signatures with more than two parameters, including interface methods, function types and constructors. Use one destructured object. In TypeScript, name the options type when fields are optional, have defaults or number more than two. The rule skips inline callbacks, typed function variables, decorated signatures and methods on classes that extend or implement another type.
 
@@ -94,40 +159,35 @@ export default defineConfig({
 })
 ```
 
-| Rule | Preferred pattern |
-| --- | --- |
-| `day-mon/no-placeholder-arguments` | Use `loadOrders({ limit: 10 })` instead of skipping a positional argument with `undefined` or `{}`. |
-| `day-mon/no-inline-object-assertion` | Validate untrusted data with `UserSchema.parse(input)` rather than asserting an inline type, including one inside a generic. |
-| `day-mon/no-class-name-self-reference` | Use `this.parse(text)` inside a static method. Use the class name from instance methods. |
-| `day-mon/no-interpolated-log-message` | Keep the message stable: `logger.info({ userId }, "user loaded")`. |
-| `day-mon/no-manual-error-serialization` | Pass the error intact: `logger.error({ err }, "read failed")`. |
-| `day-mon/no-regex-on-serialized-json` | Check a field directly: `expect(order.status).toBe("paid")`. |
-| `day-mon/no-catch` | Handle expected failures at the boundary, for example `await load().catch(handleFailure)`. `try` with `finally` is allowed. |
-| `day-mon/no-iife` | Declare a named function and call it separately. |
+### Custom rules in `betterResult`
 
-## Custom rules in `betterResult`
+The rules use the TypeScript checker bundled with `ts-morph` to identify `better-result` declarations, including re-exports and return types from other files. They follow project references from the nearest `tsconfig.json`. The consuming project must be able to resolve `better-result`. An unrelated `unwrap` method or a pending `Promise<Result>` doesn't count as a Result.
 
-These rules follow `better-result` imports, local `const` aliases and method chains. When syntax alone isn't enough, they use the nearest `tsconfig.json` and the TypeScript checker bundled with `ts-morph` to identify `Ok` and `Err` declarations, including return types from other files. The consuming project must be able to resolve `better-result`. Unresolved types and unrelated objects with an `unwrap` method don't establish Result identity.
-
-| Rule | Preferred pattern |
-| --- | --- |
-| `day-mon-result/no-unwrap` | Return the Result or handle both cases with `match`. |
-| `day-mon-result/no-silent-fallback` | Observe the failure with `tapError` before `unwrapOr`. |
-| `day-mon-result/no-truthy-result` | Check `isOk()` or `isErr()` instead of testing the object. |
-| `day-mon-result/no-throw-result-error` | Return the failed Result instead of throwing its error. |
-| `day-mon-result/no-result-error-forwarding` | Return the existing failure instead of rebuilding it with `Result.err`. In `Result.gen`, propagate it with `yield*`. |
-| `day-mon-result/no-throw-in-result-callback` | Capture throwing operations with `Result.try` or `Result.tryPromise` inside an inline callback. |
-| `day-mon-result/no-error-message-matching` | Branch on a tag or typed field, not the error message. |
-| `day-mon-result/no-error-subclass` | Define a `TaggedError` instead of extending a built-in `Error` class. |
-| `day-mon-result/tagged-error-placement` | Put one tagged error in each file. For example, put `OrderMissingError` in `errors/order-missing.error.ts`. |
+The error rules follow aliases and inheritance. They check the parsed comparison operator and distinguish standard `String` and `RegExp` methods from unrelated methods like `runner.exec(error.message)`.
 
 ## Maintain the package
 
-1. Run `npm ci` in this repository.
-2. Edit the TypeScript files under `src/`. Add passing and failing examples under `tests/`.
-3. Run `npm run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint.
+1. Install the Bun version in `package.json`. Run `bun ci --ignore-scripts` and `bun run hooks` in this repository. The commit hook checks [Conventional Commits](https://www.conventionalcommits.org/).
+2. Edit the TypeScript files under `src/`. Put each selected rule in one category per preset in `src/rule-groups.ts`. Use `bun run oxlint --rules --format=json` to look up built-in categories. Add passing and failing examples under `tests/`.
+3. Run `bun --bun run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint. CI also tests the committed `dist/` on Node 22 and 26 for compatibility.
 4. Commit the generated `dist/` files with the source changes. GitHub installs use the compiled JavaScript and type declarations without running a build.
+5. Use a conventional PR title and squash merge. The title becomes the commit subject on `main`.
 
-`npm run build` regenerates `dist/` without running the tests. Don't edit generated files directly.
+`bun run build` regenerates `dist/` without running the tests. Don't edit generated files directly.
 
-Keep project-specific file paths and exceptions in the consuming project's config. Tag a new version when the checks pass. Existing projects keep their previous rules until they update.
+Keep project-specific file paths and exceptions in the consuming project's config.
+
+## Releases
+
+Don't bump versions or create tags by hand. After checks pass on `main`, [semantic-release](https://github.com/semantic-release/semantic-release) reads the commits since the last tag and applies the largest change.
+
+| Commit or PR title | Release |
+| --- | --- |
+| `fix: handle optional property reads` or `perf: cache type lookups` | Patch |
+| `feat: add a logging rule` | Minor |
+| `feat!: remove a preset` | Major. A `BREAKING CHANGE:` footer on a commit also works. |
+| `docs: clarify setup` or `ci: update the workflow` | None |
+
+GitHub Actions uses Bun to update `package.json`. The root package version isn't stored in `bun.lock`. Semantic-release tags the version commit and publishes the release notes on GitHub using the built-in `GITHUB_TOKEN`. It doesn't publish to npm.
+
+The release job runs on Bun and has its own `bun.lock`. To check changes to it, run `bun ci --cwd .github/release --ignore-scripts` and `bun --bun run check:release` from the repository root.

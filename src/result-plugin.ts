@@ -1,6 +1,7 @@
 import type { ESTree, Plugin, Rule } from "@oxlint/plugins"
-import { methodName } from "./rules/binding.ts"
+import { argumentAt, methodName } from "./rules/binding.ts"
 import { isResult, ResultOrigin } from "./rules/result-origin.ts"
+import { TypeFacts } from "./rules/type-facts.ts"
 import {
   noErrorMessageMatching,
   noErrorSubclass,
@@ -81,11 +82,11 @@ const noTruthyResult: Rule = {
       UnaryExpression(node) {
         if (node.operator === "!") check(node.argument)
       },
-      CallExpression({ callee, arguments: args }) {
-        if (callee.type !== "Identifier" || callee.name !== "Boolean") return
-        const [value] = args
-        if (!value || value.type === "SpreadElement") return
-        if (context.sourceCode.isGlobalReference(callee)) check(value)
+      CallExpression(call) {
+        const value = argumentAt(call, 0)
+        if (!value || call.arguments.length !== 1) return
+        if (TypeFacts.methodOwner(context, call) === "BooleanConstructor")
+          check(value)
       },
       LogicalExpression(node) {
         if (node.operator !== "??") check(node.left)

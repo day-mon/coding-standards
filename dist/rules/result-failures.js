@@ -1,5 +1,6 @@
-import { methodName, resolveValue } from "./binding.js";
+import { argumentAt, definitionOf, destructuredField, methodName, resolveValue, } from "./binding.js";
 import { isResult, ResultOrigin } from "./result-origin.js";
+import { TypeFacts } from "./type-facts.js";
 function errorOwner(node) {
     if (node?.type === "MemberExpression" && methodName(node) === "error") {
         return node.object;
@@ -10,7 +11,9 @@ export const noThrowResultError = {
         const origin = new ResultOrigin(context);
         return {
             ThrowStatement(node) {
-                const owner = errorOwner(resolveValue(context, node.argument));
+                const value = resolveValue(context, node.argument);
+                const field = value.type === "Identifier" ? destructuredField(context, value) : null;
+                const owner = field?.name === "error" ? field.object : errorOwner(value);
                 if (!owner || !isResult(origin.of(owner)))
                     return;
                 context.report({
@@ -37,8 +40,9 @@ function failedValue(test, origin) {
     const receiver = test.callee.object;
     if (method === "isErr" && isResult(origin.of(receiver)))
         return receiver;
-    if (method === "isError" && origin.of(receiver) === "factory")
-        return test.arguments[0];
+    if (method !== "isError" || origin.of(receiver) !== "factory")
+        return;
+    return argumentAt(test, 0) ?? undefined;
 }
 function forwardedError(node, origin) {
     if (node?.type !== "CallExpression" ||
@@ -52,6 +56,15 @@ function forwardedError(node, origin) {
 export const noResultErrorForwarding = {
     create(context) {
         const origin = new ResultOrigin(context);
+        function sameBinding(left, right) {
+            if (left === right)
+                return true;
+            if (left.type !== "Identifier" || right.type !== "Identifier")
+                return false;
+            const first = definitionOf(context, left);
+            const second = definitionOf(context, right);
+            return !!first && first.name === second?.name;
+        }
         return {
             ReturnStatement(node) {
                 const owner = forwardedError(node.argument, origin);
@@ -61,7 +74,11 @@ export const noResultErrorForwarding = {
                 if (!guard)
                     return;
                 const value = failedValue(guard, origin);
-                if (value?.type !== "Identifier" || value.name !== owner.name)
+                if (value?.type !== "Identifier")
+                    return;
+                const guarded = resolveValue(context, value);
+                const forwarded = resolveValue(context, owner);
+                if (!sameBinding(guarded, forwarded))
                     return;
                 context.report({
                     node,
@@ -155,10 +172,7 @@ export const noThrowInResultCallback = {
                 if (callee.type !== "MemberExpression" ||
                     methodName(callee) !== "reject")
                     return;
-                const { object } = callee;
-                if (object.type !== "Identifier" || object.name !== "Promise")
-                    return;
-                if (context.sourceCode.isGlobalReference(object))
+                if (TypeFacts.methodOwner(context, node) === "PromiseConstructor")
                     check(node);
             },
         };
