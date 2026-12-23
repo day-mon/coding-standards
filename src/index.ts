@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url"
+import type { OxlintConfig } from "oxlint"
 
-/** @satisfies {import("oxlint").OxlintConfig} */
-export const base = {
+export const base: OxlintConfig = {
   plugins: ["unicorn", "oxc"],
   jsPlugins: [fileURLToPath(new URL("./plugin.js", import.meta.url))],
   rules: {
@@ -28,8 +28,7 @@ export const base = {
   },
 }
 
-/** @satisfies {import("oxlint").OxlintConfig} */
-export const typescript = {
+export const typescript: OxlintConfig = {
   plugins: ["typescript"],
   overrides: [
     {
@@ -71,8 +70,7 @@ export const typescript = {
   ],
 }
 
-/** @satisfies {import("oxlint").OxlintConfig} */
-export const vitest = {
+export const vitest: OxlintConfig = {
   overrides: [
     {
       plugins: ["vitest"],
@@ -99,8 +97,7 @@ export const vitest = {
   ],
 }
 
-/** @satisfies {import("oxlint").OxlintConfig} */
-export const react = {
+export const react: OxlintConfig = {
   plugins: ["react"],
   rules: {
     "react/rules-of-hooks": "error",
@@ -113,8 +110,7 @@ export const react = {
   },
 }
 
-/** @satisfies {import("oxlint").OxlintConfig} */
-export const betterResult = {
+export const betterResult: OxlintConfig = {
   jsPlugins: [fileURLToPath(new URL("./result-plugin.js", import.meta.url))],
   rules: {
     "day-mon-result/no-unwrap": "error",

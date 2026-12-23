@@ -1,41 +1,24 @@
-import { declarationOf, importedName } from "./binding.js"
+import type { Context, ESTree, Rule } from "@oxlint/plugins"
+import { declarationOf, importedName } from "./binding.ts"
 
-/** @import { Context, ESTree, Rule } from "@oxlint/plugins" */
-
-/**
- * @typedef {ESTree.ChainExpression
- *   | ESTree.ParenthesizedExpression
- *   | ESTree.TSAsExpression
- *   | ESTree.TSSatisfiesExpression
- *   | ESTree.TSTypeAssertion
- *   | ESTree.TSNonNullExpression
- *   | ESTree.TSInstantiationExpression} TransparentWrapper
- */
-
-/**
- * @param {ESTree.Node} node
- * @returns {node is TransparentWrapper}
- */
-function isTransparentWrapper(node) {
-  switch (node.type) {
-    case "ChainExpression":
-    case "ParenthesizedExpression":
-    case "TSAsExpression":
-    case "TSSatisfiesExpression":
-    case "TSTypeAssertion":
-    case "TSNonNullExpression":
-    case "TSInstantiationExpression":
-      return true
-    default:
-      return false
-  }
+interface ParentLink {
+  current: ESTree.Node
+  parent: ESTree.Node | null
 }
 
-/**
- * @param {ESTree.Expression} expression
- * @returns {ESTree.Expression}
- */
-function unwrapCallResult(expression) {
+function isTransparentWrapper(node: ESTree.Node) {
+  return (
+    node.type === "ChainExpression" ||
+    node.type === "ParenthesizedExpression" ||
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSTypeAssertion" ||
+    node.type === "TSNonNullExpression" ||
+    node.type === "TSInstantiationExpression"
+  )
+}
+
+function unwrapCallResult(expression: ESTree.Expression): ESTree.Expression {
   let current = expression
 
   while (true) {
@@ -51,11 +34,7 @@ function unwrapCallResult(expression) {
   }
 }
 
-/**
- * @param {ESTree.Expression} expression
- * @returns {boolean}
- */
-function isCallResult(expression) {
+function isCallResult(expression: ESTree.Expression): boolean {
   const unwrapped = unwrapCallResult(expression)
   return (
     unwrapped.type === "CallExpression" ||
@@ -64,11 +43,7 @@ function isCallResult(expression) {
   )
 }
 
-/**
- * @param {ESTree.Node} node
- * @returns {{ current: ESTree.Node, parent: ESTree.Node | null }}
- */
-function climbTransparentParents(node) {
+function climbTransparentParents(node: ESTree.Node): ParentLink {
   let current = node
 
   while (true) {
@@ -86,12 +61,7 @@ function climbTransparentParents(node) {
   }
 }
 
-/**
- * @param {ESTree.Node} parent
- * @param {ESTree.Node} child
- * @returns {boolean}
- */
-function isDeleteOperand(parent, child) {
+function isDeleteOperand(parent: ESTree.Node, child: ESTree.Node): boolean {
   return (
     parent.type === "UnaryExpression" &&
     parent.operator === "delete" &&
@@ -99,24 +69,17 @@ function isDeleteOperand(parent, child) {
   )
 }
 
-/**
- * @param {ESTree.Node} parent
- * @param {ESTree.Node} child
- * @returns {boolean}
- */
-function isInvocation(parent, child) {
+function isInvocation(parent: ESTree.Node, child: ESTree.Node): boolean {
   return (
     (parent.type === "CallExpression" && parent.callee === child) ||
     (parent.type === "TaggedTemplateExpression" && parent.tag === child)
   )
 }
 
-/**
- * @param {ESTree.Node} parent
- * @param {ESTree.Node} child
- * @returns {boolean | null}
- */
-function writeOnlyBoundary(parent, child) {
+function writeOnlyBoundary(
+  parent: ESTree.Node,
+  child: ESTree.Node,
+): boolean | null {
   if (parent.type === "AssignmentExpression") {
     return parent.operator === "=" && parent.left === child
   }
@@ -126,36 +89,25 @@ function writeOnlyBoundary(parent, child) {
   return null
 }
 
-/**
- * @param {ESTree.Node} parent
- * @returns {ESTree.Node | null}
- */
-function targetPatternChild(parent) {
+function targetPatternChild(parent: ESTree.Node): ESTree.Node | null {
   if (parent.type === "Property") return parent.value
   if (parent.type === "AssignmentPattern") return parent.left
   if (parent.type === "RestElement") return parent.argument
   return null
 }
 
-/**
- * @param {ESTree.Node} parent
- * @param {ESTree.Node} child
- * @returns {ESTree.Node | null}
- */
-function climbTargetPattern(parent, child) {
+function climbTargetPattern(
+  parent: ESTree.Node,
+  child: ESTree.Node,
+): ESTree.Node | null {
   if (parent.type === "ArrayPattern" || parent.type === "ObjectPattern") {
     return parent
   }
   return targetPatternChild(parent) === child ? parent : null
 }
 
-/**
- * @param {ESTree.MemberExpression} member
- * @returns {boolean}
- */
-function isWriteOnlyTarget(member) {
-  /** @type {ESTree.Node} */
-  let current = member
+function isWriteOnlyTarget(member: ESTree.MemberExpression): boolean {
+  let current: ESTree.Node = member
 
   while (true) {
     const link = climbTransparentParents(current)
@@ -174,11 +126,7 @@ function isWriteOnlyTarget(member) {
   }
 }
 
-/**
- * @param {ESTree.MemberExpression} member
- * @returns {boolean}
- */
-function isAllowedMemberUse(member) {
+function isAllowedMemberUse(member: ESTree.MemberExpression): boolean {
   const { current, parent } = climbTransparentParents(member)
   if (!parent) return false
 
@@ -189,8 +137,7 @@ function isAllowedMemberUse(member) {
   )
 }
 
-/** @param {ESTree.MemberExpression} node */
-function leadsToMatcher(node) {
+function leadsToMatcher(node: ESTree.MemberExpression): boolean {
   if (node.computed || node.property.type !== "Identifier") return false
   if (!["not", "resolves", "rejects"].includes(node.property.name)) return false
   const next = node.parent
@@ -200,8 +147,10 @@ function leadsToMatcher(node) {
   return leadsToMatcher(next)
 }
 
-/** @param {Context} context @param {ESTree.MemberExpression} node */
-function isVitestChain(context, node) {
+function isVitestChain(
+  context: Context,
+  node: ESTree.MemberExpression,
+): boolean {
   const { object } = node
   if (object.type !== "CallExpression" || object.callee.type !== "Identifier")
     return false
@@ -210,8 +159,7 @@ function isVitestChain(context, node) {
   return importedName(binding, "vitest") === "expect"
 }
 
-/** @type {Rule} */
-const nameCallResult = {
+const nameCallResult: Rule = {
   meta: {
     type: "suggestion",
     docs: {

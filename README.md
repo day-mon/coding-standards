@@ -7,7 +7,7 @@ Share Oxlint rules across projects without copying configuration files. Each pro
 1. Install from GitHub with Node 22.18 or later. This package isn't published to npm.
 
    ```sh
-   npm install -DE --allow-git=root oxlint@1.81.0 oxlint-tsgolint@7.0.2001 'github:day-mon/coding-standards#v0.1.0'
+   npm install -DE --allow-git=root oxlint@1.81.0 oxlint-tsgolint@7.0.2001 'github:day-mon/coding-standards#v0.1.1'
    ```
 
    npm 12 blocks Git dependencies by default. `--allow-git=root` permits direct Git dependencies for this command. Omit the flag on older npm versions.
@@ -45,7 +45,7 @@ Import any combination of these named exports. Add each one to `extends` once. N
 | `react` | Hook usage, dependency arrays, JSX keys, duplicate props and direct state mutation. |
 | `betterResult` | Unchecked `unwrap`, silent `unwrapOr` and checking a Result object as a boolean. |
 
-For JavaScript alone, use `base` without `oxlint-tsgolint` or `--type-aware`. The [preset definitions](src/index.js) list every explicit rule. Oxlint also enables its default correctness checks.
+For JavaScript alone, use `base` without `oxlint-tsgolint` or `--type-aware`. The [preset definitions](src/index.ts) list every explicit rule. Oxlint also enables its default correctness checks.
 
 ## Custom rules
 
@@ -77,6 +77,11 @@ The `betterResult` rules follow direct imports from `better-result`, local `cons
 
 ## Maintain the package
 
-Run `npm ci` and `npm run check` in this repository. The checks type-check the JavaScript, lint the package and run the Oxlint CLI against temporary consumer projects.
+1. Run `npm ci` in this repository.
+2. Edit the TypeScript files under `src/`. Add passing and failing examples under `tests/`.
+3. Run `npm run check`. It builds the package, tests the compiled rules in temporary projects, checks types and runs type-aware Oxlint.
+4. Commit the generated `dist/` files with the source changes. GitHub installs use the compiled JavaScript and type declarations without running a build.
 
-Keep project-specific file paths and exceptions in the consuming project's config. Add a failing example and a passing example under `tests/` for each new rule. Tag a new version when the checks pass. Existing projects keep their previous rules until they update.
+`npm run build` regenerates `dist/` without running the tests. Don't edit generated files directly.
+
+Keep project-specific file paths and exceptions in the consuming project's config. Tag a new version when the checks pass. Existing projects keep their previous rules until they update.

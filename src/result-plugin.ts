@@ -1,9 +1,7 @@
-import { isResult, methodName, ResultOrigin } from "./rules/result-origin.js"
+import type { ESTree, Plugin, Rule } from "@oxlint/plugins"
+import { isResult, methodName, ResultOrigin } from "./rules/result-origin.ts"
 
-/** @import { ESTree, Rule, Plugin } from "@oxlint/plugins" */
-
-/** @type {Rule} */
-const noUnwrap = {
+const noUnwrap: Rule = {
   create(context) {
     const origin = new ResultOrigin(context)
     return {
@@ -25,8 +23,7 @@ const noUnwrap = {
   },
 }
 
-/** @type {Rule} */
-const noSilentFallback = {
+const noSilentFallback: Rule = {
   create(context) {
     const origin = new ResultOrigin(context)
     return {
@@ -51,12 +48,10 @@ const noSilentFallback = {
   },
 }
 
-/** @type {Rule} */
-const noTruthyResult = {
+const noTruthyResult: Rule = {
   create(context) {
     const origin = new ResultOrigin(context)
-    /** @param {ESTree.Expression} node */
-    function check(node) {
+    function check(node: ESTree.Expression): void {
       if (!isResult(origin.of(node))) return
       context.report({
         node,
@@ -82,8 +77,7 @@ const noTruthyResult = {
   },
 }
 
-/** @satisfies {Plugin} */
-export default {
+const resultPlugin: Plugin = {
   meta: { name: "day-mon-result" },
   rules: {
     "no-unwrap": noUnwrap,
@@ -91,3 +85,5 @@ export default {
     "no-truthy-result": noTruthyResult,
   },
 }
+
+export default resultPlugin

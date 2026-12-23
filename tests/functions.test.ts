@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { lint } from "./lint.js"
+import { lint } from "./lint.ts"
 
-test("asks for named inputs on optional and long signatures", () => {
+await test("asks for named inputs on optional and long signatures", () => {
   const error = ["day-mon(named-options)"]
   assert.deepEqual(
     lint("base", {
@@ -24,7 +24,7 @@ test("asks for named inputs on optional and long signatures", () => {
   )
 })
 
-test("preserves callback contracts, inherited signatures and positional injection", () => {
+await test("preserves callback contracts, inherited signatures and positional injection", () => {
   assert.deepEqual(
     lint("base", {
       "callback.ts":
@@ -49,7 +49,7 @@ test("preserves callback contracts, inherited signatures and positional injectio
   )
 })
 
-test("rejects catch blocks and IIFEs without banning finally or ordinary callbacks", () => {
+await test("rejects catch blocks and IIFEs without banning finally or ordinary callbacks", () => {
   assert.deepEqual(
     lint("base", {
       "catch.js": "try { run(); } catch (error) { report(error); }",

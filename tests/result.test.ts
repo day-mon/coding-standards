@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { lint } from "./lint.js"
+import { lint } from "./lint.ts"
 
-test("recognizes imported factories, aliases, const bindings and static unwrap", () => {
+await test("recognizes imported factories, aliases, const bindings and static unwrap", () => {
   const error = ["day-mon-result(no-unwrap)"]
   assert.deepEqual(
     lint("betterResult", {
@@ -23,7 +23,7 @@ test("recognizes imported factories, aliases, const bindings and static unwrap",
   )
 })
 
-test("requires error observation before defaulting, including after another fallible step", () => {
+await test("requires error observation before defaulting, including after another fallible step", () => {
   const start = `import {Result} from "better-result"; const price = Result.try(() => 1);`
   const error = ["day-mon-result(no-silent-fallback)"]
   assert.deepEqual(
@@ -46,7 +46,7 @@ test("requires error observation before defaulting, including after another fall
   )
 })
 
-test("checks the result object rather than the value it contains", () => {
+await test("checks the result object rather than the value it contains", () => {
   const start = `import {Result} from "better-result"; const valid = Result.ok(false);`
   const error = ["day-mon-result(no-truthy-result)"]
   assert.deepEqual(
@@ -67,7 +67,7 @@ test("checks the result object rather than the value it contains", () => {
   )
 })
 
-test("does not infer provenance from names alone", () => {
+await test("does not infer provenance from names alone", () => {
   assert.deepEqual(
     lint("betterResult", {
       "shadow.ts": `import {Result} from "better-result";

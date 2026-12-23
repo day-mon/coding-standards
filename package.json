@@ -1,6 +1,6 @@
 {
   "name": "@day-mon/oxlint-config",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Composable Oxlint presets for JavaScript, TypeScript, Vitest, React and better-result.",
   "type": "module",
@@ -8,29 +8,38 @@
     "type": "git",
     "url": "git+https://github.com/day-mon/coding-standards.git"
   },
-  "files": ["src"],
+  "files": ["dist"],
   "exports": {
     ".": {
-      "types": "./src/index.d.ts",
-      "import": "./src/index.js"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     },
-    "./plugin": "./src/plugin.js",
-    "./result-plugin": "./src/result-plugin.js"
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    },
+    "./result-plugin": {
+      "types": "./dist/result-plugin.d.ts",
+      "default": "./dist/result-plugin.js"
+    }
   },
   "engines": {
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test": "node --test tests/*.test.js",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "npm run build && node --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --max-warnings 0 src tests",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "lint": "oxlint --type-aware --max-warnings 0 src tests oxlint.config.ts",
+    "check": "npm test && npm run typecheck && npm run lint"
   },
   "peerDependencies": {
     "oxlint": ">=1.81.0 <2"
   },
+  "dependencies": {
+    "@oxlint/plugins": "1.81.0"
+  },
   "devDependencies": {
-    "@oxlint/plugins": "1.81.0",
     "@types/node": "22.20.8",
     "oxlint": "1.81.0",
     "oxlint-tsgolint": "7.0.2001",

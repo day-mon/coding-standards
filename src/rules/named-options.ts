@@ -1,15 +1,15 @@
-/** @import { ESTree, Rule } from "@oxlint/plugins" */
+import type { ESTree, Rule } from "@oxlint/plugins"
 
-/** @param {ESTree.MethodDefinition} method */
-function ownsMethod(method) {
+type Callable = ESTree.Function | ESTree.ArrowFunctionExpression
+
+function ownsMethod(method: ESTree.MethodDefinition): boolean {
   if (method.override || method.decorators.length || method.computed)
     return false
   if (method.parent.type !== "ClassBody") return false
   return ownsClass(method.parent.parent)
 }
 
-/** @param {ESTree.Node} owner */
-function ownsClass(owner) {
+function ownsClass(owner: ESTree.Node): boolean {
   if (owner.type !== "ClassDeclaration" && owner.type !== "ClassExpression")
     return false
   return (
@@ -17,8 +17,7 @@ function ownsClass(owner) {
   )
 }
 
-/** @param {ESTree.Function | ESTree.ArrowFunctionExpression} fn */
-function ownsSignature(fn) {
+function ownsSignature(fn: Callable): boolean {
   const { parent } = fn
   if (!fn.body || fn.params.some((param) => param.decorators?.length))
     return false
@@ -27,14 +26,12 @@ function ownsSignature(fn) {
   return parent.type === "VariableDeclarator" && !parent.id.typeAnnotation
 }
 
-/** @param {ESTree.ParamPattern} param */
-function isOptional(param) {
+function isOptional(param: ESTree.ParamPattern): boolean {
   const value = param.type === "TSParameterProperty" ? param.parameter : param
-  return value.type === "AssignmentPattern" || value.optional
+  return value.type === "AssignmentPattern" || value.optional === true
 }
 
-/** @param {ESTree.ParamPattern[]} params */
-function needsOptions(params) {
+function needsOptions(params: readonly ESTree.ParamPattern[]): boolean {
   const positional = params.filter(
     (param) => param.type !== "Identifier" || param.name !== "this",
   )
@@ -49,11 +46,9 @@ function needsOptions(params) {
   return positional.some(isOptional)
 }
 
-/** @type {Rule} */
-const namedOptions = {
+const namedOptions: Rule = {
   create(context) {
-    /** @param {ESTree.Function | ESTree.ArrowFunctionExpression} fn */
-    function check(fn) {
+    function check(fn: Callable): void {
       if (!needsOptions(fn.params) || !ownsSignature(fn)) return
       context.report({
         node: fn.params[0],

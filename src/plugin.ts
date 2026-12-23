@@ -1,8 +1,8 @@
-import nameCallResult from "./rules/name-call-result.js"
-import namedOptions from "./rules/named-options.js"
+import type { Plugin } from "@oxlint/plugins"
+import nameCallResult from "./rules/name-call-result.ts"
+import namedOptions from "./rules/named-options.ts"
 
-/** @satisfies {import("@oxlint/plugins").Plugin} */
-export default {
+const plugin: Plugin = {
   meta: { name: "day-mon" },
   rules: {
     "name-call-result": nameCallResult,
@@ -40,3 +40,5 @@ export default {
     },
   },
 }
+
+export default plugin

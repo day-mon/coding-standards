@@ -10,21 +10,22 @@ import {
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join, relative, resolve } from "node:path"
 import { after } from "node:test"
+import type * as presets from "@day-mon/oxlint-config"
 
 const root = resolve(import.meta.dirname, "..")
 const cli = join(root, "node_modules/oxlint/bin/oxlint")
 
-/**
- * @typedef {keyof typeof import("@day-mon/oxlint-config")} Preset
- * @typedef {{ diagnostics: {filename: string, code: string}[], number_of_files: number }} Report
- */
+type Preset = keyof typeof presets
 
-/**
- * @param {Preset | Preset[]} preset
- * @param {Record<string, string>} files
- * @returns {Record<string, string[]>}
- */
-export function lint(preset, files) {
+interface Report {
+  diagnostics: { filename: string; code: string }[]
+  number_of_files: number
+}
+
+export function lint(
+  preset: Preset | Preset[],
+  files: Record<string, string>,
+): Record<string, string[]> {
   const cwd = mkdtempSync(join(tmpdir(), "oxlint-presets-"))
   after(() => rmSync(cwd, { recursive: true, force: true }))
   const scope = join(cwd, "node_modules/@day-mon")
@@ -44,8 +45,7 @@ export function lint(preset, files) {
       compilerOptions: { target: "ES2023", strict: true, noEmit: true },
     }),
   )
-  /** @type {Record<string, string[]>} */
-  const findings = {}
+  const findings: Record<string, string[]> = {}
   for (const [path, source] of Object.entries(files)) {
     const file = join(cwd, path)
     mkdirSync(dirname(file), { recursive: true })
@@ -63,8 +63,7 @@ export function lint(preset, files) {
   })
   assert.ok(run.status === 0 || run.status === 1, run.stderr || run.stdout)
   assert.ok(run.stdout.startsWith("{"), run.stderr || run.stdout)
-  /** @type {Report} */
-  const report = JSON.parse(run.stdout)
+  const report: Report = JSON.parse(run.stdout)
   assert.equal(report.number_of_files, paths.length, run.stdout)
   for (const { filename, code } of report.diagnostics) {
     const path = relative(cwd, resolve(cwd, filename))

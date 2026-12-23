@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { lint } from "./lint.js"
+import { lint } from "./lint.ts"
 
-test("limits depth to two and allows a guard inside a loop", () => {
+await test("limits depth to two and allows a guard inside a loop", () => {
   assert.deepEqual(
     lint("base", {
       "ok.js":
@@ -17,7 +17,7 @@ test("limits depth to two and allows a guard inside a loop", () => {
   )
 })
 
-test("accepts complexity eight but rejects nine", () => {
+await test("accepts complexity eight but rejects nine", () => {
   const guards = Array.from(
     { length: 8 },
     (_, i) => `if (x === ${i}) return x;`,
@@ -34,7 +34,7 @@ test("accepts complexity eight but rejects nine", () => {
   )
 })
 
-test("checks type extraction and floating promises without banning string fallbacks", () => {
+await test("checks type extraction and floating promises without banning string fallbacks", () => {
   assert.deepEqual(
     lint("typescript", {
       "src/input.ts": "export type Input = Parameters<typeof parseInt>[0];",
@@ -54,7 +54,7 @@ test("checks type extraction and floating promises without banning string fallba
   )
 })
 
-test("applies Vitest conventions only to test files", () => {
+await test("applies Vitest conventions only to test files", () => {
   const example = `import { it, expect } from "vitest"; it("checks the list", () => expect([]).toEqual([]));`
   const errors = ["vitest(consistent-test-it)", "vitest(prefer-strict-equal)"]
   assert.deepEqual(
@@ -76,7 +76,7 @@ test("applies Vitest conventions only to test files", () => {
   )
 })
 
-test("allows Vitest matcher chains without exempting unrelated property reads", () => {
+await test("allows Vitest matcher chains without exempting unrelated property reads", () => {
   const read = ["day-mon(name-call-result)"]
   assert.deepEqual(
     lint(["base", "vitest"], {
@@ -97,7 +97,7 @@ test("allows Vitest matcher chains without exempting unrelated property reads", 
   )
 })
 
-test("combines all preset plugins in one consumer", () => {
+await test("combines all preset plugins in one consumer", () => {
   assert.deepEqual(
     lint(["base", "typescript", "vitest", "react", "betterResult"], {
       "src/list.tsx":

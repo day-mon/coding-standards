@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { lint } from "./lint.js"
+import { lint } from "./lint.ts"
 
 const CODE = "day-mon(name-call-result)"
 
@@ -216,32 +216,32 @@ export function read(get: () => { tag: Tag }, tag: Tag): number {
 
 const results = lint("base", fixtures)
 
-test("reports a property read on a call result", () => {
+await test("reports a property read on a call result", () => {
   assert.deepEqual(results["src/member.ts"], [CODE])
 })
 
-test("reports an index read on a call result", () => {
+await test("reports an index read on a call result", () => {
   assert.deepEqual(results["src/index.ts"], [CODE])
 })
 
-test("reports a property read on a new result", () => {
+await test("reports a property read on a new result", () => {
   assert.deepEqual(results["src/new-result.ts"], [CODE])
 })
 
-test("reports optional property and index reads", () => {
+await test("reports optional property and index reads", () => {
   assert.deepEqual(results["src/optional-member.ts"], [CODE])
   assert.deepEqual(results["src/optional-index.ts"], [CODE])
 })
 
-test("reports a property read on an optional call result", () => {
+await test("reports a property read on an optional call result", () => {
   assert.deepEqual(results["src/optional-call.ts"], [CODE])
 })
 
-test("reports a property read on an awaited call result", () => {
+await test("reports a property read on an awaited call result", () => {
   assert.deepEqual(results["src/await.ts"], [CODE])
 })
 
-test("reports reads through TypeScript wrappers", () => {
+await test("reports reads through TypeScript wrappers", () => {
   assert.deepEqual(results["src/as.ts"], [CODE])
   assert.deepEqual(results["src/satisfies.ts"], [CODE])
   assert.deepEqual(results["src/non-null.ts"], [CODE])
@@ -249,64 +249,64 @@ test("reports reads through TypeScript wrappers", () => {
   assert.deepEqual(results["src/await-as.ts"], [CODE])
 })
 
-test("compound assignments still read the property", () => {
+await test("compound assignments still read the property", () => {
   assert.deepEqual(results["src/compound-assignment.ts"], [CODE, CODE])
 })
 
-test("reports only the direct read in a nested access", () => {
+await test("reports only the direct read in a nested access", () => {
   assert.deepEqual(results["src/nested-read.ts"], [CODE])
 })
 
-test("reports a read needed to write a nested property", () => {
+await test("reports a read needed to write a nested property", () => {
   assert.deepEqual(results["src/nested-write.ts"], [CODE])
 })
 
-test("reports a property read at the end of a method chain", () => {
+await test("reports a property read at the end of a method chain", () => {
   assert.deepEqual(results["src/chain-tail.ts"], [CODE])
 })
 
-test("reports a property read before invoking a method on it", () => {
+await test("reports a property read before invoking a method on it", () => {
   assert.deepEqual(results["src/read-before-call.ts"], [CODE])
 })
 
-test("reports a direct read used as a destructuring source", () => {
+await test("reports a direct read used as a destructuring source", () => {
   assert.deepEqual(results["src/destructure-source.ts"], [CODE])
 })
 
-test("allows reading from a named result", () => {
+await test("allows reading from a named result", () => {
   assert.deepEqual(results["src/named.ts"], [])
 })
 
-test("allows method chaining and optional method invocations", () => {
+await test("allows method chaining and optional method invocations", () => {
   assert.deepEqual(results["src/method-chain.ts"], [])
   assert.deepEqual(results["src/optional-method.ts"], [])
 })
 
-test("allows write-only assignment targets", () => {
+await test("allows write-only assignment targets", () => {
   assert.deepEqual(results["src/write-only.ts"], [])
 })
 
-test("allows deletes", () => {
+await test("allows deletes", () => {
   assert.deepEqual(results["src/delete.ts"], [])
 })
 
-test("allows destructuring with named bindings", () => {
+await test("allows destructuring with named bindings", () => {
   assert.deepEqual(results["src/destructuring.ts"], [])
 })
 
-test("allows method calls on a new result", () => {
+await test("allows method calls on a new result", () => {
   assert.deepEqual(results["src/new-method.ts"], [])
 })
 
-test("allows write-only loop targets", () => {
+await test("allows write-only loop targets", () => {
   assert.deepEqual(results["src/for-of-write.ts"], [])
 })
 
-test("reports property and index reads on tagged template results", () => {
+await test("reports property and index reads on tagged template results", () => {
   assert.deepEqual(results["src/tagged-property.ts"], [CODE])
   assert.deepEqual(results["src/tagged-index.ts"], [CODE])
 })
 
-test("allows named, chained, and invoked tagged template results", () => {
+await test("allows named, chained, and invoked tagged template results", () => {
   assert.deepEqual(results["src/tagged-allowed.ts"], [])
 })

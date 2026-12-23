@@ -4,10 +4,10 @@
     "module": "NodeNext",
     "strict": true,
     "noEmit": true,
-    "allowJs": true,
-    "checkJs": true,
-    "skipLibCheck": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "rewriteRelativeImportExtensions": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.js", "tests/**/*.js", "oxlint.config.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "oxlint.config.ts"]
 }

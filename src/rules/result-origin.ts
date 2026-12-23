@@ -1,10 +1,9 @@
-import { declarationOf, importedName } from "./binding.js"
+import type { Context, ESTree } from "@oxlint/plugins"
+import { declarationOf, importedName } from "./binding.ts"
 
-/** @import { Context, ESTree } from "@oxlint/plugins" */
-/** @typedef {"namespace" | "factory" | "result" | "observed" | null} Origin */
+type Origin = "namespace" | "factory" | "result" | "observed" | null
 
-/** @param {ESTree.MemberExpression} member */
-export function methodName(member) {
+export function methodName(member: ESTree.MemberExpression): string | null {
   const { property, computed } = member
   if (!computed && property.type === "Identifier") return property.name
   if (property.type === "Literal" && typeof property.value === "string")
@@ -12,13 +11,12 @@ export function methodName(member) {
   return null
 }
 
-/** @param {Origin} origin */
-export function isResult(origin) {
+export function isResult(origin: Origin): origin is "result" | "observed" {
   return origin === "result" || origin === "observed"
 }
 
 export class ResultOrigin {
-  static #factories = new Set([
+  static readonly #factories = new Set([
     "ok",
     "err",
     "try",
@@ -28,30 +26,33 @@ export class ResultOrigin {
     "allAsync",
     "flatten",
   ])
-  static #observations = new Set([
+  static readonly #observations = new Set([
     "tapError",
     "tapErrorAsync",
     "tapBoth",
     "tapBothAsync",
   ])
-  static #transformations = new Set(["map", "mapError", "tap", "tapAsync"])
-  static #fallible = new Set([
+  static readonly #transformations = new Set([
+    "map",
+    "mapError",
+    "tap",
+    "tapAsync",
+  ])
+  static readonly #fallible = new Set([
     "andThen",
     "andThenAsync",
     "tryRecover",
     "tryRecoverAsync",
   ])
 
-  /** @type {WeakMap<ESTree.Node, Origin>} */
-  #origins = new WeakMap()
+  readonly #origins = new WeakMap<ESTree.Node, Origin>()
+  readonly #context: Context
 
-  /** @param {Context} context */
-  constructor(context) {
-    this.context = context
+  constructor(context: Context) {
+    this.#context = context
   }
 
-  /** @param {ESTree.Node} node @returns {Origin} */
-  of(node) {
+  of(node: ESTree.Node): Origin {
     const cached = this.#origins.get(node)
     if (cached !== undefined) return cached
     // Mark the node before following const aliases, which can form cycles.
@@ -61,8 +62,7 @@ export class ResultOrigin {
     return origin
   }
 
-  /** @param {ESTree.Node} node @returns {Origin} */
-  #resolve(node) {
+  #resolve(node: ESTree.Node): Origin {
     if (node.type === "Identifier") return this.#binding(node)
     if (node.type === "CallExpression") return this.#call(node)
     if (node.type === "AwaitExpression") return this.of(node.argument)
@@ -72,23 +72,21 @@ export class ResultOrigin {
     return this.#wrapped(node)
   }
 
-  /** @param {ESTree.Node} node @returns {Origin} */
-  #wrapped(node) {
-    switch (node.type) {
-      case "ChainExpression":
-      case "TSAsExpression":
-      case "TSNonNullExpression":
-      case "TSSatisfiesExpression":
-      case "TSTypeAssertion":
-        return this.of(node.expression)
-      default:
-        return null
+  #wrapped(node: ESTree.Node): Origin {
+    if (
+      node.type === "ChainExpression" ||
+      node.type === "TSAsExpression" ||
+      node.type === "TSNonNullExpression" ||
+      node.type === "TSSatisfiesExpression" ||
+      node.type === "TSTypeAssertion"
+    ) {
+      return this.of(node.expression)
     }
+    return null
   }
 
-  /** @param {ESTree.Node} id @returns {Origin} */
-  #binding(id) {
-    const declaration = declarationOf(this.context, id)
+  #binding(id: ESTree.Node): Origin {
+    const declaration = declarationOf(this.#context, id)
     if (!declaration) return null
     if (declaration.type !== "VariableDeclarator")
       return this.#import(declaration)
@@ -99,15 +97,13 @@ export class ResultOrigin {
     return this.of(init)
   }
 
-  /** @param {ESTree.Node} node @returns {Origin} */
-  #import(node) {
+  #import(node: ESTree.Node): Origin {
     const name = importedName(node, "better-result")
     if (name === "*") return "namespace"
     return name === "Result" ? "factory" : null
   }
 
-  /** @param {ESTree.CallExpression} call @returns {Origin} */
-  #call(call) {
+  #call(call: ESTree.CallExpression): Origin {
     const { callee } = call
     if (callee.type !== "MemberExpression") return null
     const name = methodName(callee)
@@ -121,8 +117,7 @@ export class ResultOrigin {
     return ResultOrigin.#transform(name, receiver)
   }
 
-  /** @param {string} name @param {Origin} receiver @returns {Origin} */
-  static #transform(name, receiver) {
+  static #transform(name: string, receiver: Origin): Origin {
     if (!isResult(receiver)) return null
     if (this.#observations.has(name)) return "observed"
     if (this.#fallible.has(name)) return "result"
