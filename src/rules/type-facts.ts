@@ -3,13 +3,9 @@ import type { Context, ESTree } from "@oxlint/plugins"
 import { Node, Project, ts, type SourceFile, type Type } from "ts-morph"
 import { declarationOf, unwrap } from "./binding.ts"
 
-interface ProjectFiles {
-  project: Project
-  references: ReadonlyMap<string, string>
-}
-
 export class TypeFacts {
-  static readonly #projects = new Map<string, ProjectFiles>()
+  static readonly #projects = new Map<string, Project>()
+  static readonly #owners = new Map<string, ReadonlyMap<string, string>>()
   static readonly #sources = new WeakMap<ESTree.Program, SourceFile>()
 
   static at(context: Context, expression: ESTree.Node): Type | undefined {
@@ -103,9 +99,10 @@ export class TypeFacts {
     const config = ts.findConfigFile(dirname(physicalFilename), (path) =>
       ts.sys.fileExists(path),
     )
-    const root = this.#project(config, cwd)
-    const owner = root.references.get(physicalFilename.replaceAll("\\", "/"))
-    const { project } = owner ? this.#project(owner, cwd) : root
+    const owner =
+      config &&
+      this.#references(config).get(physicalFilename.replaceAll("\\", "/"))
+    const project = this.#project(owner ?? config, cwd)
     const source =
       project.getSourceFile(physicalFilename) ??
       project.createSourceFile(physicalFilename, sourceCode.text, {
@@ -117,28 +114,39 @@ export class TypeFacts {
     return source
   }
 
-  static #project(config: string | undefined, cwd: string): ProjectFiles {
+  static #project(config: string | undefined, cwd: string): Project {
     const key = config ?? cwd
     const cached = this.#projects.get(key)
     if (cached) return cached
     const project = this.#open(config)
-    const files = { project, references: this.#references(project) }
-    this.#projects.set(key, files)
-    return files
+    this.#projects.set(key, project)
+    return project
   }
 
-  static #references(project: Project): ReadonlyMap<string, string> {
+  static #references(config: string): ReadonlyMap<string, string> {
+    const cached = this.#owners.get(config)
+    if (cached) return cached
     const owners = new Map<string, string>()
-    const program = project.getProgram()
-    const pending = new Set(program.getResolvedProjectReferences())
-    for (const reference of pending) {
-      if (!reference) continue
-      const { commandLine, sourceFile, references } = reference
-      for (const file of commandLine.fileNames)
-        owners.set(file, sourceFile.fileName)
-      references?.forEach((child) => pending.add(child))
+    // Walk config metadata before opening a potentially unused solution program.
+    const root = this.#parse(config, { ...ts.sys, readDirectory: () => [] })
+    const pending = new Set(this.#children(root))
+    for (const path of pending) {
+      if (path === config || !ts.sys.fileExists(path)) continue
+      const parsed = this.#parse(path, ts.sys)
+      for (const file of parsed.fileNames) owners.set(file, path)
+      for (const child of this.#children(parsed)) pending.add(child)
     }
+    this.#owners.set(config, owners)
     return owners
+  }
+
+  static #parse(path: string, host: ts.ParseConfigHost): ts.ParsedCommandLine {
+    const source = ts.readJsonConfigFile(path, (file) => ts.sys.readFile(file))
+    return ts.parseJsonSourceFileConfigFileContent(source, host, dirname(path))
+  }
+
+  static #children(config: ts.ParsedCommandLine): string[] {
+    return config.projectReferences?.map(ts.resolveProjectReferencePath) ?? []
   }
 
   static #open(config: string | undefined): Project {
